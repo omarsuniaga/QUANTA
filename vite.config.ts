@@ -6,6 +6,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, '.', '');
     const isProduction = mode === 'production';
+    const isQuantaV2 = env.VITE_QUANTA_BACKEND === 'supabase' || process.env.VITE_QUANTA_BACKEND === 'supabase';
     
     return {
       server: {
@@ -34,6 +35,15 @@ export default defineConfig(({ mode }) => {
       },
       plugins: [
         react(),
+        ...(isQuantaV2 ? [{
+          name: 'quanta-v2-index-security',
+          transformIndexHtml(html: string) {
+            return html
+              .replace(/<script src="https:\/\/cdn\.tailwindcss\.com"><\/script>/, '')
+              .replace(/<script>\s*tailwind\.config\s*=\s*\{[\s\S]*?<\/script>/, '')
+              .replace('maximum-scale=1.0, user-scalable=no', 'viewport-fit=cover');
+          }
+        }] : []),
         VitePWA({
           registerType: 'autoUpdate',
           includeAssets: ['icons/*.svg', 'icons/*.png'],
@@ -99,7 +109,7 @@ export default defineConfig(({ mode }) => {
                 purpose: 'any maskable'
               }
             ],
-            shortcuts: [
+            shortcuts: isQuantaV2 ? [] : [
               {
                 name: 'Agregar Gasto',
                 short_name: 'Gasto',

@@ -1,0 +1,24 @@
+import React from 'react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import QuantaV2 from './QuantaV2';
+import { EMPTY_SNAPSHOT } from './model';
+const mocks=vi.hoisted(()=>({
+  getSession:vi.fn(), signInWithPassword:vi.fn(), signOut:vi.fn(),
+  onAuthStateChange:vi.fn(), load:vi.fn(), confirm:vi.fn(), save:vi.fn(), manual:vi.fn()
+}));
+vi.mock('./repository',()=>({
+  createQuantaClient:()=>({auth:{getSession:mocks.getSession,signInWithPassword:mocks.signInWithPassword,signOut:mocks.signOut,onAuthStateChange:mocks.onAuthStateChange}}),
+  loadSnapshot:mocks.load,confirmBankNotice:mocks.confirm,savePlan:mocks.save,recordManual:mocks.manual
+}));
+const session={user:{id:'synthetic-user'},access_token:'synthetic'};
+const fixture={...EMPTY_SNAPSHOT,ownerId:'synthetic-owner',history:[{id:'old',occurred_on:'2026-01-01',kind:'expense',amount_minor:12345,currency:'DOP',description:'Histórico ficticio'}],inbox:[{id:'e1',record_kind:'bank_notice',status:'pending',occurred_on:'2026-12-27',merchant:'Comercio de prueba',bank:'Banco',kind:'expense',amount_minor:3399,currency:'DOP',review_reason:'candidate',suggested_category:'Other',can_confirm:true}],current:[]};
+describe('QUANTA v2 authenticated interface',()=>{
+  beforeEach(()=>{vi.clearAllMocks();mocks.onAuthStateChange.mockReturnValue({data:{subscription:{unsubscribe:vi.fn()}}});mocks.getSession.mockResolvedValue({data:{session},error:null});mocks.load.mockResolvedValue(fixture);mocks.confirm.mockResolvedValue('tx');mocks.save.mockResolvedValue('plan');mocks.manual.mockResolvedValue('tx-manual');});
+  it('does not request financial data before login',async()=>{mocks.getSession.mockResolvedValue({data:{session:null},error:null});render(<QuantaV2/>);expect(await screen.findByLabelText('Correo electrónico')).toBeInTheDocument();expect(mocks.load).not.toHaveBeenCalled();});
+  it('shows historical records independently from current flow',async()=>{render(<QuantaV2/>);expect(await screen.findByText('Una nueva etapa.')).toBeInTheDocument();expect(screen.getByText('Aún no hay movimientos confirmados en este período.')).toBeInTheDocument();fireEvent.click(screen.getByRole('button',{name:'Historial'}));expect(await screen.findByText('Archivo de Firebase')).toBeInTheDocument();expect(screen.getByText('Histórico ficticio')).toBeInTheDocument();});
+  it('requires an explicit confirmation before posting an eligible bank notice',async()=>{render(<QuantaV2/>);await screen.findByText('Una nueva etapa.');fireEvent.click(screen.getByRole('button',{name:'Revisar bandeja'}));fireEvent.click(await screen.findByRole('button',{name:'Confirmar'}));expect(mocks.confirm).not.toHaveBeenCalled();expect(screen.getByRole('dialog')).toBeInTheDocument();fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Confirmar'}));await waitFor(()=>expect(mocks.confirm).toHaveBeenCalledWith(expect.anything(),'e1'));expect(await screen.findByText('Aviso conciliado. No se modificó ningún saldo bancario.')).toBeInTheDocument();});
+  it('creates a current budget independently of historical budgets',async()=>{render(<QuantaV2/>);await screen.findByText('Una nueva etapa.');fireEvent.click(screen.getByRole('button',{name:'Planes'}));fireEvent.click(await screen.findByRole('button',{name:'Nuevo presupuesto'}));const modal=screen.getByRole('dialog');fireEvent.change(within(modal).getByLabelText('Nombre'),{target:{value:'Hogar'}});fireEvent.change(within(modal).getByLabelText('Límite'),{target:{value:'200.50'}});fireEvent.click(within(modal).getByRole('button',{name:'Guardar'}));await waitFor(()=>expect(mocks.save).toHaveBeenCalledWith(expect.anything(),'current_budgets','synthetic-owner',{name:'Hogar',currency:'DOP',limit_minor:20050,period:'monthly',category:null},undefined));});
+  it('records manual amounts in exact minor units with an idempotency key',async()=>{render(<QuantaV2/>);await screen.findByText('Una nueva etapa.');fireEvent.click(screen.getByRole('button',{name:'Registrar manualmente'}));const modal=screen.getByRole('dialog');fireEvent.change(within(modal).getByLabelText('Concepto'),{target:{value:'Prueba manual'}});fireEvent.change(within(modal).getByLabelText('Importe'),{target:{value:'23.45'}});fireEvent.click(within(modal).getByRole('button',{name:'Guardar'}));await waitFor(()=>expect(mocks.manual).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({p_key:expect.any(String),p_kind:'expense',p_amount_minor:2345,p_description:'Prueba manual'})));});
+  it('fails closed if authenticated account has no authorized owner',async()=>{mocks.load.mockRejectedValue(new Error('Esta cuenta no tiene acceso autorizado a QUANTA.'));render(<QuantaV2/>);expect(await screen.findByRole('alert')).toHaveTextContent('no tiene acceso autorizado');expect(screen.queryByText('Histórico ficticio')).not.toBeInTheDocument();});
+});
