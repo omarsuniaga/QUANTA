@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import type { CurrentAccount, CurrentBudget, CurrentGoal, Evidence, HistoricalAccount, HistoricalBudget, HistoricalGoal, Movement, Snapshot } from './model';
+import type { CurrentAccount, CurrentBudget, CurrentGoal, Evidence, HistoricalAccount, HistoricalBudget, HistoricalGoal, LearnedRule, InvoiceObligation, Movement, Snapshot } from './model';
 import { validMinor } from './model';
 
 const env = (import.meta as ImportMeta & { env: Record<string, string | undefined> }).env;
@@ -36,14 +36,14 @@ async function all<T>(client: QuantaClient, name: string, order: string): Promis
 export async function loadSnapshot(client: QuantaClient): Promise<Snapshot> {
   const { data, error } = await client.from('quanta_profile').select('owner_id').maybeSingle();
   if (error || !data?.owner_id) throw new Error('Esta cuenta no tiene acceso autorizado a QUANTA.');
-  const [current, history, inbox, accounts, budgets, goals, currentAccounts, currentBudgets, currentGoals] = await Promise.all([
+  const [current, history, inbox, accounts, budgets, goals, currentAccounts, currentBudgets, currentGoals, rules, invoices] = await Promise.all([
     all<Movement>(client,'current_movements','occurred_on'), all<Movement>(client,'history_transactions','occurred_on'),
     all<Evidence>(client,'bank_inbox','occurred_on'), all<HistoricalAccount>(client,'history_accounts','id'),
     all<HistoricalBudget>(client,'history_budgets','id'), all<HistoricalGoal>(client,'history_goals','id'),
-    all<CurrentAccount>(client,'current_accounts','id'),all<CurrentBudget>(client,'current_budgets','id'),all<CurrentGoal>(client,'current_goals','id')
+    all<CurrentAccount>(client,'current_accounts','id'),all<CurrentBudget>(client,'current_budgets','id'),all<CurrentGoal>(client,'current_goals','id'),all<LearnedRule>(client,'reconciliation_rules','updated_at'),all<InvoiceObligation>(client,'invoice_obligations','received_on')
   ]);
   return {
-    ownerId:data.owner_id,currentAccounts,currentBudgets,currentGoals,
+    ownerId:data.owner_id,currentAccounts,currentBudgets,currentGoals,rules,invoices,
     current: current.map(x => ({ ...x, amount_minor: validMinor(x.amount_minor) })),
     history: history.map(x => ({ ...x, amount_minor: validMinor(x.amount_minor) })),
     inbox: inbox.map(x => ({ ...x, amount_minor: x.amount_minor === null ? null : validMinor(x.amount_minor) })),
@@ -67,4 +67,13 @@ export async function recordManual(client:QuantaClient,payload:{p_key:string;p_k
  const result=await client.rpc('quanta_record_manual_movement',payload);
  if(result.error||typeof result.data!=='string')throw new Error('No se pudo registrar. Puedes reintentar sin duplicar el movimiento.');
  return result.data;
+}
+
+export async function correctCategory(client:QuantaClient,evidenceId:string,category:string,remember:boolean){
+ const {error}=await client.rpc('quanta_correct_category',{p_evidence_id:evidenceId,p_category:category,p_remember:remember});
+ if(error)throw new Error('No se guardó la corrección. Verifica que el aviso esté conciliado y vuelva a intentarlo.');
+}
+export async function setRuleEnabled(client:QuantaClient,ruleId:string,enabled:boolean){
+ const {error}=await client.rpc('quanta_set_rule_enabled',{p_rule_id:ruleId,p_enabled:enabled});
+ if(error)throw new Error('No se pudo cambiar la regla.');
 }

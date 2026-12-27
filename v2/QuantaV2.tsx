@@ -1,19 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { Activity, Archive, ArrowDownLeft, ArrowUpRight, Bell, CheckCircle2, ChevronRight, CircleAlert, Database, LogOut, RefreshCw, ShieldCheck, Wallet } from 'lucide-react';
+import { Activity, Archive, Lightbulb, ArrowDownLeft, ArrowUpRight, Bell, CheckCircle2, ChevronRight, CircleAlert, Database, LogOut, RefreshCw, ShieldCheck, Wallet } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { createQuantaClient, loadSnapshot, confirmBankNotice, savePlan, recordManual, type QuantaClient } from './repository';
-import { EMPTY_SNAPSHOT, labelStatus, money, monthInSantoDomingo, monthlyTrend, totalsByCurrency, type Evidence, type Movement, type Snapshot } from './model';
+import { createQuantaClient, loadSnapshot, confirmBankNotice, savePlan, recordManual, correctCategory, setRuleEnabled, type QuantaClient } from './repository';
+import { EMPTY_SNAPSHOT, labelStatus, evidenceExplanation, money, monthInSantoDomingo, monthlyTrend, totalsByCurrency, type Evidence, type Movement, type Snapshot } from './model';
 import ActivePlans from './ActivePlans';
+import Advisor from './Advisor';
+import InvoicePanel from './InvoicePanel';
+import {LearningPanel,CategoryModal} from './LearningPanel';
 import ManualMovement, {type ManualPayload} from './ManualMovement';
 import './quanta.css';
 
-type Screen = 'overview' | 'inbox' | 'history' | 'plans' | 'archive';
+type Screen = 'overview' | 'inbox' | 'history' | 'plans' | 'advisor' | 'archive';
 const navigation = [
   { id: 'overview', label: 'Panorama', Icon: Activity },
   { id: 'inbox', label: 'Conciliación', Icon: Bell },
   { id: 'history', label: 'Historial', Icon: Archive },
   { id: 'plans', label: 'Planes', Icon: Wallet },
+  { id: 'advisor', label: 'Asesor', Icon: Lightbulb },
   { id: 'archive', label: 'Archivo', Icon: Database }
 ] as const;
 function dateLabel(value: string | null) {
@@ -68,13 +72,13 @@ function History({ data }: { data: Snapshot }) {
     <p className="qv2-note">{data.history.length} movimientos del archivo. Se conservan las fechas y los importes originales.</p></section><Summary rows={data.history.filter(r=>r.currency===selected)} title="Totales históricos"/>
     <section className="qv2-panel"><div className="qv2-section-header"><div><p className="qv2-eyebrow">DETALLE</p><h2>Movimientos históricos</h2></div><input aria-label="Buscar historial" placeholder="Buscar concepto…" value={search} onChange={e=>{setSearch(e.target.value);setLimit(35);}} /></div><MovementList rows={filtered.slice(0,limit)} empty="No hay registros que coincidan." />{filtered.length>limit && <button className="qv2-secondary" onClick={()=>setLimit(x=>x+35)}>Ver más ({filtered.length-limit})</button>}</section></>;
 }
-function Inbox({data, onConfirm, busyId}: {data: Snapshot; onConfirm: (e: Evidence)=>void; busyId: string|null}) {
+function Inbox({data, onConfirm, onCorrect, onToggle, busyId}: {data: Snapshot; onConfirm: (e: Evidence)=>void; onCorrect:(e:Evidence)=>void; onToggle:(id:string,enabled:boolean)=>Promise<void>; busyId: string|null}) {
   const [filter,setFilter]=useState('pending');const [limit,setLimit]=useState(30);
   const visible=data.inbox.filter(e=>filter==='all'||(filter==='pending'?(e.status==='pending'||e.status==='conflict'):e.status===filter));
   function title(e: Evidence) { return e.merchant || e.bank || 'Aviso financiero'; }
-  return <><div className="qv2-callout"><CircleAlert size={22}/><div><strong>La bandeja no es un saldo</strong><p>Los correos son evidencia. Confirma solo avisos bancarios claros. Facturas, rechazos, retiros y duplicados requieren su tratamiento correspondiente.</p></div></div>
+  return <><div className="qv2-callout"><CircleAlert size={22}/><div><strong>La bandeja no es un saldo</strong><p>Los avisos claros se registran automáticamente. Solo necesitas revisar las excepciones. Facturas pendientes, rechazos y duplicados no se cuentan como gastos.</p></div></div>
     <section className="qv2-panel"><div className="qv2-section-header"><div><p className="qv2-eyebrow">IMPORTACIÓN AUTOMÁTICA</p><h2>Bandeja financiera</h2></div><select aria-label="Filtrar avisos" value={filter} onChange={e=>{setFilter(e.target.value);setLimit(30);}}><option value="pending">Pendientes y conflictos</option><option value="linked">Conciliados</option><option value="rejected">Rechazados</option><option value="duplicate">Duplicados</option><option value="all">Todos</option></select></div>
-    <div className="qv2-list">{visible.slice(0,limit).map(e=><div className="qv2-row qv2-evidence" key={e.id}><div className="qv2-row-info"><strong>{title(e)}</strong><span>{dateLabel(e.occurred_on)} · {e.bank ?? ({provider_invoice:'Factura',provider_receipt:'Recibo',provider_evidence:'Evidencia',bank_notice:'Aviso bancario'} as Record<string,string>)[e.record_kind] ?? 'Evidencia'}</span><small className={'qv2-badge '+e.status}>{labelStatus(e.status)}{e.suggested_category ? ' · '+e.suggested_category : ''}</small></div><div className="qv2-evidence-right"><strong>{money(e.amount_minor,e.currency)}</strong>{e.can_confirm && <button className="qv2-small" disabled={busyId!==null} onClick={()=>onConfirm(e)}>{busyId===e.id?'Validando…':'Confirmar'}</button>}</div></div>)}</div>{!visible.length&&<div className="qv2-empty">No hay avisos en este filtro.</div>}{visible.length>limit&&<button className="qv2-secondary" onClick={()=>setLimit(x=>x+30)}>Ver más ({visible.length-limit})</button>}</section></>;
+    <div className="qv2-list">{visible.slice(0,limit).map(e=><div className="qv2-row qv2-evidence" key={e.id}><div className="qv2-row-info"><strong>{title(e)}</strong><span>{dateLabel(e.occurred_on)} · {e.bank ?? ({provider_invoice:'Factura',provider_receipt:'Recibo',provider_evidence:'Evidencia',bank_notice:'Aviso bancario'} as Record<string,string>)[e.record_kind] ?? 'Evidencia'}</span><small className={'qv2-badge '+e.status}>{labelStatus(e.status)}{(e.effective_category??e.suggested_category) ? ' · '+(e.effective_category??e.suggested_category) : ''}</small>{evidenceExplanation(e.decision_reason??e.review_reason,e.source_status)&&<span>{evidenceExplanation(e.decision_reason??e.review_reason,e.source_status)}</span>}</div><div className="qv2-evidence-right"><strong>{money(e.amount_minor,e.currency)}</strong>{e.can_confirm && <button className="qv2-small" disabled={busyId!==null} onClick={()=>onConfirm(e)}>{busyId===e.id?'Validando…':'Confirmar'}</button>}{e.can_learn&&<button className="qv2-small" onClick={()=>onCorrect(e)}>Categorizar</button>}</div></div>)}</div>{!visible.length&&<div className="qv2-empty">No hay avisos en este filtro.</div>}{visible.length>limit&&<button className="qv2-secondary" onClick={()=>setLimit(x=>x+30)}>Ver más ({visible.length-limit})</button>}</section><InvoicePanel invoices={data.invoices??[]}/><LearningPanel rules={data.rules??[]} onToggle={onToggle}/></>;
 }
 function ArchiveView({ data }: {data: Snapshot}) {
   return <><section className="qv2-callout"><Archive size={22}/><div><strong>Configuraciones originales conservadas</strong><p>Estas cuentas, metas y presupuestos pertenecen al archivo. No se activan automáticamente en el ciclo financiero actual.</p></div></section>
@@ -85,13 +89,15 @@ function ArchiveView({ data }: {data: Snapshot}) {
 function Workspace({client, session}: {client: QuantaClient; session: Session}) {
   const [screen,setScreen]=useState<Screen>('overview');const [data,setData]=useState<Snapshot>(EMPTY_SNAPSHOT);
   const [error,setError]=useState('');const [loading,setLoading]=useState(true);const [busyId,setBusyId]=useState<string|null>(null);
-  const [confirm,setConfirm]=useState<Evidence|null>(null);const [notice,setNotice]=useState('');const [manual,setManual]=useState(false);
+  const [confirm,setConfirm]=useState<Evidence|null>(null);const [notice,setNotice]=useState('');const [manual,setManual]=useState(false);const [correction,setCorrection]=useState<Evidence|null>(null);
   const loadId=useRef(0); const mounted=useRef(true); const [updated,setUpdated]=useState('');
   const refresh=useCallback(async()=>{const id=++loadId.current;setLoading(true);setError('');try{const result=await loadSnapshot(client);if(mounted.current&&id===loadId.current){setData(result);setUpdated(new Date().toLocaleTimeString('es-DO',{hour:'2-digit',minute:'2-digit'}));}}catch(e){if(mounted.current&&id===loadId.current){setData(EMPTY_SNAPSHOT);setError(e instanceof Error?e.message:'No se pudo conectar a QUANTA.');}}finally{if(mounted.current&&id===loadId.current)setLoading(false);}},[client]);
   useEffect(()=>{mounted.current=true;void refresh();return()=>{mounted.current=false;loadId.current++;};},[refresh]);
   const pending=data.inbox.filter(e=>e.status==='pending'||e.status==='conflict').length;
   const month=monthInSantoDomingo();const currentMonth=data.current.filter(r=>r.occurred_on.slice(0,7)===month);
   const manualCategories=[...new Set([...data.inbox.map(e=>e.suggested_category),...data.current.map(m=>m.category),'Otros','Eventos musicales'].filter((c):c is string=>Boolean(c)))].sort();
+  async function saveCorrection(category:string,remember:boolean){if(!correction)return;await correctCategory(client,correction.id,category,remember);if(mounted.current){setCorrection(null);setNotice(remember?'Categoría corregida y regla aprendida.':'Categoría corregida.');await refresh();}}
+  async function toggleRule(id:string,enabled:boolean){await setRuleEnabled(client,id,enabled);if(mounted.current){setNotice(enabled?'Regla activada.':'Regla pausada.');await refresh();}}
   async function addManual(p:ManualPayload){await recordManual(client,p);if(mounted.current){setManual(false);setNotice('Movimiento manual registrado sin modificar el saldo informado.');await refresh();}}
   async function updatePlan(kind:'current_accounts'|'current_budgets'|'current_goals',record:Record<string,unknown>,id?:string){await savePlan(client,kind,data.ownerId,record,id);if(mounted.current){setNotice('Plan vigente guardado.');await refresh();}}
   async function review() {if(!confirm||busyId)return;const evidence=confirm;setConfirm(null);setBusyId(evidence.id);setNotice('');try{await confirmBankNotice(client,evidence.id);if(mounted.current){setNotice('Aviso conciliado. No se modificó ningún saldo bancario.');await refresh();}}catch(e){if(mounted.current)setNotice(e instanceof Error?e.message:'No se pudo conciliar.');}finally{if(mounted.current)setBusyId(null);}}
@@ -101,12 +107,14 @@ function Workspace({client, session}: {client: QuantaClient; session: Session}) 
       {notice&&<p role="status" className="qv2-notice">{notice}</p>}
       {error?<section className="qv2-panel"><p role="alert" className="qv2-error">{error}</p><button className="qv2-primary" onClick={()=>void refresh()}>Reintentar</button></section>:loading?<section className="qv2-panel" role="status">Cargando tus datos de forma segura…</section>:<>
         {screen==='overview'&&<><section className="qv2-hero"><p className="qv2-eyebrow">ESTADO FINANCIERO ACTUAL</p><h2>Una nueva etapa.</h2><p>{data.currentAccounts.some(a=>!a.archived&&a.balance_minor!==null)?'Consulta los saldos informados en Planes. No se actualizan automáticamente a partir de correos parciales.':'Tu saldo actual está pendiente de conciliación. Los ingresos y egresos del archivo no se tratan como saldo disponible.'}</p><button className="qv2-primary" onClick={()=>setScreen('inbox')}>Revisar bandeja <ChevronRight size={18}/></button><button className="qv2-secondary qv2-hero-extra" onClick={()=>setManual(true)}>Registrar manualmente</button></section><div className="qv2-stat-grid"><button className="qv2-stat" onClick={()=>setScreen('inbox')}><Bell size={20}/><strong>{pending}</strong><span>Avisos por conciliar</span></button><button className="qv2-stat" onClick={()=>setScreen('history')}><Archive size={20}/><strong>{data.history.length}</strong><span>Movimientos históricos</span></button><div className="qv2-stat"><CheckCircle2 size={20}/><strong>{data.current.length}</strong><span>Movimientos actuales confirmados</span></div></div><Summary rows={currentMonth} title={'Movimientos confirmados · '+month}/><section className="qv2-panel"><h2>Últimos movimientos conciliados</h2><MovementList rows={data.current.slice(0,10)} empty="Todavía no hay avisos contabilizados. Revisa la bandeja." /></section></>}
-        {screen==='inbox'&&<Inbox data={data} onConfirm={setConfirm} busyId={busyId}/>}
+        {screen==='inbox'&&<Inbox data={data} onConfirm={setConfirm} onCorrect={setCorrection} onToggle={toggleRule} busyId={busyId}/>}
         {screen==='history'&&<History data={data}/>}
+        {screen==='advisor'&&<Advisor data={data}/>}
         {screen==='plans'&&<ActivePlans data={data} onSave={updatePlan}/>}
         {screen==='archive'&&<ArchiveView data={data}/>}
       </>}
       <footer className="qv2-footer">QUANTA · Apptividades y MUSA se integrarán mediante conciliación controlada. Los datos financieros permanecen separados.</footer></main></div>
+    {correction&&<CategoryModal evidence={correction} onSave={saveCorrection} onCancel={()=>setCorrection(null)}/>}
     {manual&&<ManualMovement onSave={addManual} onCancel={()=>{setManual(false);void refresh();}} categories={manualCategories}/>}
     {confirm&&<div className="qv2-modal-backdrop"><div className="qv2-modal" role="dialog" aria-modal="true" aria-labelledby="qv2-confirm-title"><h2 id="qv2-confirm-title">Confirmar movimiento</h2><p>{confirm.merchant??'Aviso bancario'} · {dateLabel(confirm.occurred_on)}</p><strong>{money(confirm.amount_minor,confirm.currency)}</strong><p>Se registrará una sola vez como movimiento confirmado. No cambiará ningún saldo de cuenta.</p><div className="qv2-modal-actions"><button className="qv2-secondary" onClick={()=>setConfirm(null)} autoFocus>Cancelar</button><button className="qv2-primary" onClick={()=>void review()}>Confirmar</button></div></div></div>}
   </div>;

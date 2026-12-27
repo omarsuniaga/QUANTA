@@ -9,6 +9,7 @@ export type Evidence = {
   merchant: string | null; bank: string | null; kind: string | null;
   amount_minor: number | null; currency: Currency | null; review_reason: string | null;
   suggested_category: string | null; can_confirm: boolean;
+  source_status?:string|null; effective_category?:string|null; can_learn?:boolean; decision_reason?:string|null;
 };
 export type HistoricalAccount = {
   id: string; name: string; institution: string | null; account_type: string;
@@ -26,13 +27,15 @@ export type HistoricalGoal = {
 export type CurrentAccount = {owner_id:string;id:string;name:string;currency:Currency;balance_minor:number|null;as_of:string|null;archived:boolean};
 export type CurrentBudget = {owner_id:string;id:string;name:string;category:string|null;currency:Currency;limit_minor:number;period:'monthly'|'yearly';archived:boolean};
 export type CurrentGoal = {owner_id:string;id:string;name:string;currency:Currency;target_minor:number;saved_minor:number;target_date:string|null;archived:boolean};
+export type LearnedRule={id:string;merchant_key:string;bank:string;currency:Currency;kind:string;category:string;enabled:boolean;updated_at:string};
+export type InvoiceObligation={id:string;provider:string|null;invoice_month:string|null;received_on:string|null;due_on:string|null;amount_minor:number|null;currency:string|null;payment_status:string;paid_on:string|null;decision_reason:string|null};
 export type Snapshot = {
-  ownerId: string; currentAccounts: CurrentAccount[]; currentBudgets: CurrentBudget[]; currentGoals: CurrentGoal[];
+  ownerId: string; rules:LearnedRule[]; invoices:InvoiceObligation[]; currentAccounts: CurrentAccount[]; currentBudgets: CurrentBudget[]; currentGoals: CurrentGoal[];
   current: Movement[]; history: Movement[]; inbox: Evidence[];
   accounts: HistoricalAccount[]; budgets: HistoricalBudget[]; goals: HistoricalGoal[];
 };
 export const EMPTY_SNAPSHOT: Snapshot = {
-  ownerId:'', currentAccounts:[], currentBudgets:[], currentGoals:[], current: [], history: [], inbox: [], accounts: [], budgets: [], goals: []
+  ownerId:'',rules:[],invoices:[], currentAccounts:[], currentBudgets:[], currentGoals:[], current: [], history: [], inbox: [], accounts: [], budgets: [], goals: []
 };
 
 export function money(minor: number | null, currency: string | null): string {
@@ -97,4 +100,9 @@ export function todayInSantoDomingo(now:Date=new Date()):string {
 export function budgetUsed(b:CurrentBudget, rows:Movement[], month:string):number {
  const period=b.period==='yearly'?month.slice(0,4):month;
  return rows.filter(r=>r.currency===b.currency && ['expense','withdrawal'].includes(r.kind) && r.occurred_on.startsWith(period) && (!b.category||r.category===b.category)).reduce((sum,r)=>sum+validMinor(r.amount_minor),0);
+}
+
+export function evidenceExplanation(reason?:string|null,status?:string|null):string|null{
+ const explanations:Record<string,string>={auto_confirmed_bank_evidence:'Registrado automáticamente por evidencia bancaria',auto_confirmed_learned_category:'Registrado y clasificado con una regla aprendida',provider_receipt_matches_bank:'Recibo vinculado al cargo, sin gasto adicional',same_booked_reference:'Referencia bancaria ya contabilizada',reused_reference_different_facts:'La referencia coincide, pero los detalles difieren',possible_duplicate_reference_or_fingerprint:'Posible coincidencia; revisar ambos avisos antes de confirmar',user_confirmed_bank_evidence:'Confirmación manual',missing_or_invalid_financial_fields:'Faltan datos verificables',amount_or_fee_requires_review:'Importe o comisión requiere revisión',invalid_date:'Fecha no válida',review_same_day_amount_different_auth:'Mismo importe y día, referencias distintas',review_transfer:'Transferencia por clasificar',review_cash:'Retiro de efectivo por revisar',outside_window_prior_day:'Fuera del período inicial',invoice_only_not_expense:'Factura emitida, no es pago',zero_due:'Sin importe pendiente',matched_bank:'Recibo asociado a cargo bancario',paid_receipt_no_bank_match:'Recibo pagado sin aviso bancario conciliado',payment_acknowledged_amount_to_reconcile:'Pago informado; falta conciliar importe'};
+ return explanations[reason??'']??explanations[status??'']??null;
 }
