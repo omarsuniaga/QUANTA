@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js';
 import { Activity, Archive, Lightbulb, ArrowDownLeft, ArrowUpRight, Bell, CheckCircle2, ChevronRight, CircleAlert, Database, LogOut, RefreshCw, ShieldCheck, Wallet } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { createQuantaClient, loadSnapshot, confirmBankNotice, savePlan, recordManual, correctCategory, setRuleEnabled, type QuantaClient } from './repository';
-import { EMPTY_SNAPSHOT, labelStatus, evidenceExplanation, money, monthInSantoDomingo, monthlyTrend, totalsByCurrency, type Evidence, type Movement, type Snapshot } from './model';
+import { createQuantaClient, loadSnapshot, confirmBankNotice, savePlan, recordManual, correctCategory, setRuleEnabled, publishPrompt, activatePrompt, invokeAdvisor, saveProvider, deleteProviderKey, fetchProviderModels, type QuantaClient } from './repository';
+import { EMPTY_SNAPSHOT, labelStatus, evidenceExplanation, money, monthInSantoDomingo, monthlyTrend, totalsByCurrency, type Evidence, type Movement, type Snapshot, type AdvisorProvider } from './model';
 import ActivePlans from './ActivePlans';
 import Advisor from './Advisor';
 import InvoicePanel from './InvoicePanel';
@@ -105,11 +105,16 @@ function Workspace({client, session}: {client: QuantaClient; session: Session}) 
     <div className="qv2-layout"><aside className="qv2-nav" aria-label="Navegación">{navigation.map(({id,label,Icon})=><button key={id} aria-current={screen===id?'page':undefined} onClick={()=>setScreen(id)} className={screen===id?'active':''}><Icon size={20}/><span>{label}</span>{id==='inbox'&&pending>0&&<small>{pending}</small>}</button>)}</aside>
       <main className="qv2-main"><div className="qv2-page-heading"><div><p className="qv2-eyebrow">TU CENTRO FINANCIERO PERSONAL</p><h1>{navigation.find(n=>n.id===screen)?.label}</h1></div><span className="qv2-sync"><Database size={15}/>{loading?'Conectando…':error?'Sin datos':updated?'Actualizado '+updated:'Supabase'}</span></div>
       {notice&&<p role="status" className="qv2-notice">{notice}</p>}
-      {error?<section className="qv2-panel"><p role="alert" className="qv2-error">{error}</p><button className="qv2-primary" onClick={()=>void refresh()}>Reintentar</button></section>:loading?<section className="qv2-panel" role="status">Cargando tus datos de forma segura…</section>:<>
+      {error?<section className="qv2-panel"><p role="alert" className="qv2-error">{error}</p><button className="qv2-primary" onClick={()=>void refresh()}>Reintentar</button></section>:loading&&!data.ownerId?<section className="qv2-panel" role="status">Cargando tus datos de forma segura…</section>:<>
         {screen==='overview'&&<><section className="qv2-hero"><p className="qv2-eyebrow">ESTADO FINANCIERO ACTUAL</p><h2>Una nueva etapa.</h2><p>{data.currentAccounts.some(a=>!a.archived&&a.balance_minor!==null)?'Consulta los saldos informados en Planes. No se actualizan automáticamente a partir de correos parciales.':'Tu saldo actual está pendiente de conciliación. Los ingresos y egresos del archivo no se tratan como saldo disponible.'}</p><button className="qv2-primary" onClick={()=>setScreen('inbox')}>Revisar bandeja <ChevronRight size={18}/></button><button className="qv2-secondary qv2-hero-extra" onClick={()=>setManual(true)}>Registrar manualmente</button></section><div className="qv2-stat-grid"><button className="qv2-stat" onClick={()=>setScreen('inbox')}><Bell size={20}/><strong>{pending}</strong><span>Avisos por conciliar</span></button><button className="qv2-stat" onClick={()=>setScreen('history')}><Archive size={20}/><strong>{data.history.length}</strong><span>Movimientos históricos</span></button><div className="qv2-stat"><CheckCircle2 size={20}/><strong>{data.current.length}</strong><span>Movimientos actuales confirmados</span></div></div><Summary rows={currentMonth} title={'Movimientos confirmados · '+month}/><section className="qv2-panel"><h2>Últimos movimientos conciliados</h2><MovementList rows={data.current.slice(0,10)} empty="Todavía no hay avisos contabilizados. Revisa la bandeja." /></section></>}
         {screen==='inbox'&&<Inbox data={data} onConfirm={setConfirm} onCorrect={setCorrection} onToggle={toggleRule} busyId={busyId}/>}
         {screen==='history'&&<History data={data}/>}
-        {screen==='advisor'&&<Advisor data={data}/>}
+        {screen==='advisor'&&<Advisor data={data} runAnalysis={(provider,promptId,period)=>invokeAdvisor(client,{action:'analyze',provider,prompt_id:promptId,period,approved:true,request_id:crypto.randomUUID()})}
+        onSave={async(provider,model,key,enabled)=>{await saveProvider(client,provider,model,key,enabled);await refresh();}}
+        onDelete={async provider=>{await deleteProviderKey(client,provider);await refresh();}}
+        onList={provider=>fetchProviderModels(client,provider)}
+        onPublish={async(template,body)=>{await publishPrompt(client,template,body);await refresh();}}
+        onActivate={async id=>{await activatePrompt(client,id);await refresh();}}/>}
         {screen==='plans'&&<ActivePlans data={data} onSave={updatePlan}/>}
         {screen==='archive'&&<ArchiveView data={data}/>}
       </>}

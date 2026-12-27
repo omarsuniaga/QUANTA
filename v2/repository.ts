@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import type { CurrentAccount, CurrentBudget, CurrentGoal, Evidence, HistoricalAccount, HistoricalBudget, HistoricalGoal, LearnedRule, InvoiceObligation, Movement, Snapshot } from './model';
+import type { AdvisorConfig, AdvisorPrompt, AdvisorProvider, CurrentAccount, CurrentBudget, CurrentGoal, Evidence, HistoricalAccount, HistoricalBudget, HistoricalGoal, LearnedRule, InvoiceObligation, Movement, Snapshot } from './model';
 import { validMinor } from './model';
 
 const env = (import.meta as ImportMeta & { env: Record<string, string | undefined> }).env;
@@ -36,14 +36,15 @@ async function all<T>(client: QuantaClient, name: string, order: string): Promis
 export async function loadSnapshot(client: QuantaClient): Promise<Snapshot> {
   const { data, error } = await client.from('quanta_profile').select('owner_id').maybeSingle();
   if (error || !data?.owner_id) throw new Error('Esta cuenta no tiene acceso autorizado a QUANTA.');
-  const [current, history, inbox, accounts, budgets, goals, currentAccounts, currentBudgets, currentGoals, rules, invoices] = await Promise.all([
+  const [current, history, inbox, accounts, budgets, goals, currentAccounts, currentBudgets, currentGoals, rules, invoices, advisorPrompts, advisorConfigResult] = await Promise.all([
     all<Movement>(client,'current_movements','occurred_on'), all<Movement>(client,'history_transactions','occurred_on'),
     all<Evidence>(client,'bank_inbox','occurred_on'), all<HistoricalAccount>(client,'history_accounts','id'),
     all<HistoricalBudget>(client,'history_budgets','id'), all<HistoricalGoal>(client,'history_goals','id'),
-    all<CurrentAccount>(client,'current_accounts','id'),all<CurrentBudget>(client,'current_budgets','id'),all<CurrentGoal>(client,'current_goals','id'),all<LearnedRule>(client,'reconciliation_rules','updated_at'),all<InvoiceObligation>(client,'invoice_obligations','received_on')
+    all<CurrentAccount>(client,'current_accounts','id'),all<CurrentBudget>(client,'current_budgets','id'),all<CurrentGoal>(client,'current_goals','id'),all<LearnedRule>(client,'reconciliation_rules','updated_at'),all<InvoiceObligation>(client,'invoice_obligations','received_on'),all<AdvisorPrompt>(client,'advisor_prompts','version'),client.from('quanta_advisor_config').select('*').order('provider')
   ]);
+  if(advisorConfigResult.error)throw new Error('No se pudo consultar la configuración del asesor.');
   return {
-    ownerId:data.owner_id,currentAccounts,currentBudgets,currentGoals,rules,invoices,
+    ownerId:data.owner_id,currentAccounts,currentBudgets,currentGoals,rules,invoices,advisorPrompts,advisorConfigs:(advisorConfigResult.data??[]) as AdvisorConfig[],
     current: current.map(x => ({ ...x, amount_minor: validMinor(x.amount_minor) })),
     history: history.map(x => ({ ...x, amount_minor: validMinor(x.amount_minor) })),
     inbox: inbox.map(x => ({ ...x, amount_minor: x.amount_minor === null ? null : validMinor(x.amount_minor) })),
@@ -77,3 +78,14 @@ export async function setRuleEnabled(client:QuantaClient,ruleId:string,enabled:b
  const {error}=await client.rpc('quanta_set_rule_enabled',{p_rule_id:ruleId,p_enabled:enabled});
  if(error)throw new Error('No se pudo cambiar la regla.');
 }
+
+export async function publishPrompt(client:QuantaClient,template:string,body:string){const r=await client.rpc('quanta_publish_prompt',{p_template:template,p_body:body});if(r.error||typeof r.data!=='string')throw new Error('La nueva versión del prompt no fue guardada.');return r.data;}
+export async function activatePrompt(client:QuantaClient,id:string){const r=await client.rpc('quanta_activate_prompt',{p_version_id:id});if(r.error)throw new Error('No se pudo activar la versión.');}
+export async function invokeAdvisor(client:QuantaClient,body:Record<string,unknown>){
+ const r=await client.functions.invoke('quanta-advisor',{body});
+ if(r.error||r.data?.error)throw new Error(typeof r.data?.error==='string'?r.data.error:'No se completó la consulta al asesor. Verifica la configuración; no se reintentó.');
+ return r.data;
+}
+export async function saveProvider(client:QuantaClient,provider:AdvisorProvider,model:string,key:string,enabled:boolean){return invokeAdvisor(client,{action:'save-config',provider,model,key,enabled});}
+export async function deleteProviderKey(client:QuantaClient,provider:AdvisorProvider){return invokeAdvisor(client,{action:'delete-key',provider});}
+export async function fetchProviderModels(client:QuantaClient,provider:AdvisorProvider):Promise<string[]>{const d=await invokeAdvisor(client,{action:'list-models',provider});if(!Array.isArray(d?.models))throw new Error('Catálogo no disponible.');return d.models.filter((m:unknown)=>typeof m==='string');}

@@ -92,3 +92,5 @@ body:has(.qv2-shell){margin:0;background:#0b1722}
 .qv2-form .qv2-checkbox{display:flex;align-items:center;gap:9px}.qv2-form .qv2-checkbox input{width:18px;height:18px;accent-color:var(--accent)}
 
 .qv2-ai-answer{white-space:pre-wrap;border:1px solid #325064;background:#0e1d2b;padding:15px;border-radius:12px;margin-top:14px;overflow-wrap:anywhere}.qv2-row-info progress{width:100%;max-width:260px;accent-color:var(--accent)}
+
+.qv2-form textarea{width:100%;font:inherit;color:var(--text);background:#0b1c2a;border:1px solid #284051;border-radius:10px;padding:10px;resize:vertical}.qv2-form textarea:focus-visible{outline:3px solid #f1c778}
