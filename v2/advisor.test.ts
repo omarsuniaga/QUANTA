@@ -26,6 +26,6 @@ describe('advisor exact and privacy-scoped',()=>{
  });
  it('provides exact 80/20, 50/30/20, 70/20/10 and comparable month without names',()=>{
   const context=financialContext([{occurred_on:'2026-12-04',kind:'income',amount_minor:100001,currency:'DOP'},{occurred_on:'2026-12-09',kind:'expense',amount_minor:20000,currency:'DOP',category:'Comidas y ocio'},{occurred_on:'2026-11-05',kind:'expense',amount_minor:10000,currency:'DOP',category:'Comidas y ocio'},{occurred_on:'2026-11-30',kind:'expense',amount_minor:90000,currency:'DOP',category:'Privado'}],[],[],[],'2026-12','2026-12-20');
-  const d=context.facts[0];expect(d.change_outflow_percent).toBe(100);expect(d.previous_comparable.outflow).toBe(10000);expect(d.illustrative_plan_targets_from_reported_income[0]).toMatchObject({plan:'80/20',saving_minor:20000,general_spending_minor:80001});expect(context.period_partial).toBe(true);
+  const d=context.facts[0];expect(d.change_outflow_percent).toBe(100);expect(d.previous_comparable.outflow).toBe(10000);expect(d.illustrative_plan_targets_from_reported_income[0]).toMatchObject({plan:'80/20',saving_minor:20000,general_spending_minor:80001});expect(context.period_partial).toBe(true);expect(d.weekly_confirmed[0].confirmed.income).toBe(100001);expect(d.weekly_confirmed[1].confirmed.outflow).toBe(20000);
  });
 });

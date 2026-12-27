@@ -28,17 +28,18 @@ export type CurrentAccount = {owner_id:string;id:string;name:string;currency:Cur
 export type CurrentBudget = {owner_id:string;id:string;name:string;category:string|null;currency:Currency;limit_minor:number;period:'monthly'|'yearly';archived:boolean};
 export type CurrentGoal = {owner_id:string;id:string;name:string;currency:Currency;target_minor:number;saved_minor:number;target_date:string|null;archived:boolean};
 export type LearnedRule={id:string;merchant_key:string;bank:string;currency:Currency;kind:string;category:string;enabled:boolean;updated_at:string};
-export type InvoiceObligation={id:string;provider:string|null;invoice_month:string|null;received_on:string|null;due_on:string|null;amount_minor:number|null;currency:string|null;payment_status:string;paid_on:string|null;decision_reason:string|null};
+export type InvoiceObligation={id:string;provider:string|null;invoice_month:string|null;received_on:string|null;due_on:string|null;amount_minor:number|null;currency:string|null;payment_status:string;paid_on:string|null;decision_reason:string|null;due_basis?:string|null};
 export type AdvisorProvider='groq'|'gemini'|'xai'|'minimax';
 export type AdvisorConfig={provider:AdvisorProvider;model:string|null;configured:boolean;enabled:boolean;updated_at:string};
 export type AdvisorPrompt={id:string;template_key:'overview'|'budget'|'savings'|'trends';version:number;title:string;body:string;origin:string;created_at:string;active:boolean};
+export type RecurringCommitment={owner_id:string;id:string;service_key:string;name:string;direction:'income'|'expense';currency:Currency;amount_minor:number|null;frequency:string;day_start:number|null;day_end:number|null;latest_due_on:string|null;next_on:string|null;next_window_end:string|null;date_basis:string;source_type:'manual'|'invoice'|'bank';observed_months:number;active:boolean};
 export type Snapshot = {
-  ownerId: string; rules:LearnedRule[]; invoices:InvoiceObligation[]; advisorPrompts:AdvisorPrompt[]; advisorConfigs:AdvisorConfig[]; currentAccounts: CurrentAccount[]; currentBudgets: CurrentBudget[]; currentGoals: CurrentGoal[];
+  ownerId: string; recurring:RecurringCommitment[]; rules:LearnedRule[]; invoices:InvoiceObligation[]; advisorPrompts:AdvisorPrompt[]; advisorConfigs:AdvisorConfig[]; currentAccounts: CurrentAccount[]; currentBudgets: CurrentBudget[]; currentGoals: CurrentGoal[];
   current: Movement[]; history: Movement[]; inbox: Evidence[];
   accounts: HistoricalAccount[]; budgets: HistoricalBudget[]; goals: HistoricalGoal[];
 };
 export const EMPTY_SNAPSHOT: Snapshot = {
-  ownerId:'',rules:[],invoices:[],advisorPrompts:[],advisorConfigs:[], currentAccounts:[], currentBudgets:[], currentGoals:[], current: [], history: [], inbox: [], accounts: [], budgets: [], goals: []
+  ownerId:'',recurring:[],rules:[],invoices:[],advisorPrompts:[],advisorConfigs:[], currentAccounts:[], currentBudgets:[], currentGoals:[], current: [], history: [], inbox: [], accounts: [], budgets: [], goals: []
 };
 
 export function money(minor: number | null, currency: string | null): string {

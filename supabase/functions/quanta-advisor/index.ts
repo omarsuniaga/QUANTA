@@ -58,15 +58,15 @@ Deno.serve(async req=>{
     if(!Array.isArray(v))throw new Error('Datos no disponibles.');out.push(...v);if(v.length<500)return out;
    }throw new Error('Demasiados registros para un único análisis.');
   }
-  const [rows,budgets,goals,invoices]=await Promise.all([
+  const [rows,budgets,goals,invoices,commitments]=await Promise.all([
     page('quanta_current_movements','id,occurred_on,kind,amount_minor,currency,category'),
     page('quanta_current_budgets','id,currency,period,category,limit_minor,archived'),
     page('quanta_current_goals','id,currency,target_minor,saved_minor,archived'),
-    page('quanta_invoice_obligations','id,payment_status')
+    page('quanta_invoice_obligations','id,payment_status'),page('quanta_recurring_schedule','id,name,direction,currency,amount_minor,next_on,next_window_end,date_basis,active')
   ]);
   const dateParts=new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'America/Santo_Domingo'}).formatToParts(new Date());
   const asOf=['year','month','day'].map(x=>dateParts.find(y=>y.type===x)?.value).join('-');
-  const summary=financialContext(rows,budgets,goals,invoices,b.period,asOf);
+  const summary=financialContext(rows,budgets,goals,invoices,b.period,asOf,commitments);
   if(!summary.facts.some(f=>f.current.movement_count>0))return json({error:'No hay datos confirmados en ese período.'},400);
   const key=await decryptProviderKey(cfg.ciphertext,cfg.nonce,cfg.key_version,master,owner,userId,provider);
   const run=await userRest('/rest/v1/rpc/quanta_reserve_advisor_run','POST',{p_id:b.request_id,p_provider:provider,p_prompt:b.prompt_id,p_period:b.period});

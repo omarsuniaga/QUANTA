@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import type { AdvisorConfig, AdvisorPrompt, AdvisorProvider, CurrentAccount, CurrentBudget, CurrentGoal, Evidence, HistoricalAccount, HistoricalBudget, HistoricalGoal, LearnedRule, InvoiceObligation, Movement, Snapshot } from './model';
+import type { AdvisorConfig, AdvisorPrompt, AdvisorProvider, CurrentAccount, CurrentBudget, CurrentGoal, Evidence, HistoricalAccount, HistoricalBudget, HistoricalGoal, LearnedRule, InvoiceObligation, RecurringCommitment, Movement, Snapshot } from './model';
 import { validMinor } from './model';
 
 const env = (import.meta as ImportMeta & { env: Record<string, string | undefined> }).env;
@@ -36,15 +36,15 @@ async function all<T>(client: QuantaClient, name: string, order: string): Promis
 export async function loadSnapshot(client: QuantaClient): Promise<Snapshot> {
   const { data, error } = await client.from('quanta_profile').select('owner_id').maybeSingle();
   if (error || !data?.owner_id) throw new Error('Esta cuenta no tiene acceso autorizado a QUANTA.');
-  const [current, history, inbox, accounts, budgets, goals, currentAccounts, currentBudgets, currentGoals, rules, invoices, advisorPrompts, advisorConfigResult] = await Promise.all([
+  const [current, history, inbox, accounts, budgets, goals, currentAccounts, currentBudgets, currentGoals, rules, invoices, advisorPrompts, advisorConfigResult, recurring] = await Promise.all([
     all<Movement>(client,'current_movements','occurred_on'), all<Movement>(client,'history_transactions','occurred_on'),
     all<Evidence>(client,'bank_inbox','occurred_on'), all<HistoricalAccount>(client,'history_accounts','id'),
     all<HistoricalBudget>(client,'history_budgets','id'), all<HistoricalGoal>(client,'history_goals','id'),
-    all<CurrentAccount>(client,'current_accounts','id'),all<CurrentBudget>(client,'current_budgets','id'),all<CurrentGoal>(client,'current_goals','id'),all<LearnedRule>(client,'reconciliation_rules','updated_at'),all<InvoiceObligation>(client,'invoice_obligations','received_on'),all<AdvisorPrompt>(client,'advisor_prompts','version'),client.from('quanta_advisor_config').select('*').order('provider')
+    all<CurrentAccount>(client,'current_accounts','id'),all<CurrentBudget>(client,'current_budgets','id'),all<CurrentGoal>(client,'current_goals','id'),all<LearnedRule>(client,'reconciliation_rules','updated_at'),all<InvoiceObligation>(client,'invoice_obligations','received_on'),all<AdvisorPrompt>(client,'advisor_prompts','version'),client.from('quanta_advisor_config').select('*').order('provider'),all<RecurringCommitment>(client,'recurring_schedule','next_on')
   ]);
   if(advisorConfigResult.error)throw new Error('No se pudo consultar la configuración del asesor.');
   return {
-    ownerId:data.owner_id,currentAccounts,currentBudgets,currentGoals,rules,invoices,advisorPrompts,advisorConfigs:(advisorConfigResult.data??[]) as AdvisorConfig[],
+    ownerId:data.owner_id,currentAccounts,currentBudgets,currentGoals,rules,invoices,recurring,advisorPrompts,advisorConfigs:(advisorConfigResult.data??[]) as AdvisorConfig[],
     current: current.map(x => ({ ...x, amount_minor: validMinor(x.amount_minor) })),
     history: history.map(x => ({ ...x, amount_minor: validMinor(x.amount_minor) })),
     inbox: inbox.map(x => ({ ...x, amount_minor: x.amount_minor === null ? null : validMinor(x.amount_minor) })),
@@ -89,3 +89,10 @@ export async function invokeAdvisor(client:QuantaClient,body:Record<string,unkno
 export async function saveProvider(client:QuantaClient,provider:AdvisorProvider,model:string,key:string,enabled:boolean){return invokeAdvisor(client,{action:'save-config',provider,model,key,enabled});}
 export async function deleteProviderKey(client:QuantaClient,provider:AdvisorProvider){return invokeAdvisor(client,{action:'delete-key',provider});}
 export async function fetchProviderModels(client:QuantaClient,provider:AdvisorProvider):Promise<string[]>{const d=await invokeAdvisor(client,{action:'list-models',provider});if(!Array.isArray(d?.models))throw new Error('Catálogo no disponible.');return d.models.filter((m:unknown)=>typeof m==='string');}
+
+export async function saveRecurring(client:QuantaClient,ownerId:string,record:Record<string,unknown>,id?:string){
+ const table=client.from('quanta_recurring_schedule');
+ const result=id?await table.update(record).eq('owner_id',ownerId).eq('id',id).select('id').single():await table.insert({...record,owner_id:ownerId,service_key:'manual:'+crypto.randomUUID(),source_type:'manual',date_basis:'manual_window',frequency:'monthly'}).select('id').single();
+ if(result.error||!result.data?.id)throw new Error('No se guardó el compromiso recurrente.');
+ return result.data.id;
+}

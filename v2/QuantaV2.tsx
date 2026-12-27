@@ -1,22 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { Activity, Archive, Lightbulb, ArrowDownLeft, ArrowUpRight, Bell, CheckCircle2, ChevronRight, CircleAlert, Database, LogOut, RefreshCw, ShieldCheck, Wallet } from 'lucide-react';
+import { Activity, Archive, Lightbulb, CalendarDays, ArrowDownLeft, ArrowUpRight, Bell, CheckCircle2, ChevronRight, CircleAlert, Database, LogOut, RefreshCw, ShieldCheck, Wallet } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { createQuantaClient, loadSnapshot, confirmBankNotice, savePlan, recordManual, correctCategory, setRuleEnabled, publishPrompt, activatePrompt, invokeAdvisor, saveProvider, deleteProviderKey, fetchProviderModels, type QuantaClient } from './repository';
+import { createQuantaClient, loadSnapshot, confirmBankNotice, savePlan, recordManual, correctCategory, setRuleEnabled, publishPrompt, activatePrompt, invokeAdvisor, saveProvider, deleteProviderKey, fetchProviderModels, saveRecurring, type QuantaClient } from './repository';
 import { EMPTY_SNAPSHOT, labelStatus, evidenceExplanation, money, monthInSantoDomingo, monthlyTrend, totalsByCurrency, type Evidence, type Movement, type Snapshot, type AdvisorProvider } from './model';
 import ActivePlans from './ActivePlans';
 import Advisor from './Advisor';
+import CashCalendar from './CashCalendar';
 import InvoicePanel from './InvoicePanel';
 import {LearningPanel,CategoryModal} from './LearningPanel';
 import ManualMovement, {type ManualPayload} from './ManualMovement';
 import './quanta.css';
 
-type Screen = 'overview' | 'inbox' | 'history' | 'plans' | 'advisor' | 'archive';
+type Screen = 'overview' | 'inbox' | 'history' | 'plans' | 'calendar' | 'advisor' | 'archive';
 const navigation = [
   { id: 'overview', label: 'Panorama', Icon: Activity },
   { id: 'inbox', label: 'Conciliación', Icon: Bell },
   { id: 'history', label: 'Historial', Icon: Archive },
   { id: 'plans', label: 'Planes', Icon: Wallet },
+  { id: 'calendar', label: 'Calendario', Icon: CalendarDays },
   { id: 'advisor', label: 'Asesor', Icon: Lightbulb },
   { id: 'archive', label: 'Archivo', Icon: Database }
 ] as const;
@@ -109,6 +111,7 @@ function Workspace({client, session}: {client: QuantaClient; session: Session}) 
         {screen==='overview'&&<><section className="qv2-hero"><p className="qv2-eyebrow">ESTADO FINANCIERO ACTUAL</p><h2>Una nueva etapa.</h2><p>{data.currentAccounts.some(a=>!a.archived&&a.balance_minor!==null)?'Consulta los saldos informados en Planes. No se actualizan automáticamente a partir de correos parciales.':'Tu saldo actual está pendiente de conciliación. Los ingresos y egresos del archivo no se tratan como saldo disponible.'}</p><button className="qv2-primary" onClick={()=>setScreen('inbox')}>Revisar bandeja <ChevronRight size={18}/></button><button className="qv2-secondary qv2-hero-extra" onClick={()=>setManual(true)}>Registrar manualmente</button></section><div className="qv2-stat-grid"><button className="qv2-stat" onClick={()=>setScreen('inbox')}><Bell size={20}/><strong>{pending}</strong><span>Avisos por conciliar</span></button><button className="qv2-stat" onClick={()=>setScreen('history')}><Archive size={20}/><strong>{data.history.length}</strong><span>Movimientos históricos</span></button><div className="qv2-stat"><CheckCircle2 size={20}/><strong>{data.current.length}</strong><span>Movimientos actuales confirmados</span></div></div><Summary rows={currentMonth} title={'Movimientos confirmados · '+month}/><section className="qv2-panel"><h2>Últimos movimientos conciliados</h2><MovementList rows={data.current.slice(0,10)} empty="Todavía no hay avisos contabilizados. Revisa la bandeja." /></section></>}
         {screen==='inbox'&&<Inbox data={data} onConfirm={setConfirm} onCorrect={setCorrection} onToggle={toggleRule} busyId={busyId}/>}
         {screen==='history'&&<History data={data}/>}
+        {screen==='calendar'&&<CashCalendar data={data} onSave={async(record,id)=>{await saveRecurring(client,data.ownerId,record,id);await refresh();}}/>}
         {screen==='advisor'&&<Advisor data={data} runAnalysis={(provider,promptId,period)=>invokeAdvisor(client,{action:'analyze',provider,prompt_id:promptId,period,approved:true,request_id:crypto.randomUUID()})}
         onSave={async(provider,model,key,enabled)=>{await saveProvider(client,provider,model,key,enabled);await refresh();}}
         onDelete={async provider=>{await deleteProviderKey(client,provider);await refresh();}}
