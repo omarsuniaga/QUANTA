@@ -1,11 +1,11 @@
-import {type Movement,type RecurringCommitment,validMinor,todayInSantoDomingo} from './model';
+import {type Movement,type RecurringCommitment,validMinor,todayInSantoDomingo,isOutflow,signedOutflow} from './model';
 export const BLOCKS=['01–07','08–14','15–21','22–fin'] as const;
 export function weekOf(date:string){const d=Number(date.slice(8,10));return d<=7?0:d<=14?1:d<=21?2:3;}
 export function weeklyFlows(rows:Movement[],month:string){
  const groups=new Map<string,{period:string;currency:string;income:number;outflow:number;count:number}>();
- for(const r of rows.filter(r=>r.occurred_on.startsWith(month)&&['income','expense','withdrawal'].includes(r.kind))){
+ for(const r of rows.filter(r=>r.occurred_on.startsWith(month)&&(r.kind==='income'||isOutflow(r.kind))&&r.status!=='void')){
   const period=BLOCKS[weekOf(r.occurred_on)],tag=r.currency+period,g=groups.get(tag)??{period,currency:r.currency,income:0,outflow:0,count:0};
-  if(r.kind==='income')g.income+=validMinor(r.amount_minor);else g.outflow+=validMinor(r.amount_minor);g.count++;groups.set(tag,g);
+  if(r.kind==='income')g.income+=validMinor(r.amount_minor);else g.outflow+=signedOutflow(r);g.count++;groups.set(tag,g);
  }
  return [...groups.values()].sort((a,b)=>a.currency.localeCompare(b.currency)||BLOCKS.indexOf(a.period as typeof BLOCKS[number])-BLOCKS.indexOf(b.period as typeof BLOCKS[number]));
 }
@@ -38,7 +38,7 @@ export function pendingCommitments(rows:RecurringCommitment[],checked:string[]=[
  const seen=new Map<string,MonthCommitment>();
  for(const r of rows){
   if(!r.active)continue;
-  const dates=r.source_type==='manual'?[windowForMonth(r,previous),windowForMonth(r,current)]:[windowForMonth(r,current)];
+  const dates=r.source_type==='manual'?[windowForMonth(r,previous),windowForMonth(r,current)]:[windowForMonth(r,current),[r.pending_window_start??null,r.pending_window_end??null] as [string|null,string|null]];
   for(const [start,end] of dates){
    if(!start||!end||end>=today||end<start||(!end.startsWith(current)&&end<cutoff))continue;
    const c=commitment(r,start,end,today);

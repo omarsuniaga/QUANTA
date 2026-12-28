@@ -375,3 +375,6 @@ body:has(.qv2-shell[data-theme=light]){background:#f3f6f8}
  .qv2-home-aside{grid-column:2;grid-row:1/4;min-width:0}
  .qv2-home-aside .qv2-bank-card .qv2-number strong{font-size:clamp(16px,1.7vw,23px)}
 }
+
+/* Phase 2: group correction controls below the movement on narrow screens. */
+@media(max-width:480px){.qv2-correction-row{flex-wrap:wrap}.qv2-correction-row>.qv2-evidence-right{flex-basis:100%;flex-direction:row;justify-content:flex-end}.qv2-correction-row>.qv2-row-info{min-width:100px}}
