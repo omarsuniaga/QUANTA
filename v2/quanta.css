@@ -96,3 +96,66 @@ body:has(.qv2-shell){margin:0;background:#0b1722}
 .qv2-form textarea{width:100%;font:inherit;color:var(--text);background:#0b1c2a;border:1px solid #284051;border-radius:10px;padding:10px;resize:vertical}.qv2-form textarea:focus-visible{outline:3px solid #f1c778}
 
 @media(max-width:760px){.qv2-main{padding-bottom:145px}.qv2-nav button{font-size:10px}.qv2-nav{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+/* Compact navigation and accessible appearance preferences. */
+.qv2-shell{color-scheme:dark;--surface:#0e1d2b;--button:#142a39;--success:#68e4bd;--danger:#ffb7ac}
+.qv2-shell[data-theme=light]{color-scheme:light;--bg:#f4f8f7;--panel:#fff;--border:#cadbd8;--muted:#475d66;--text:#112c35;--accent:#087d65;--warm:#87530e;--surface:#f0f6f3;--button:#e9f3ef;--success:#08765a;--danger:#a12d27}
+body:has(.qv2-shell[data-theme=light]){background:#f4f8f7}
+.qv2-shell[data-theme=light] .qv2-top,.qv2-shell[data-theme=light] .qv2-nav{background:#fffffff5}
+.qv2-shell[data-theme=light] .qv2-hero{background:linear-gradient(135deg,#e5f6ef,#e9f3fa);border-color:#b5d1c7}
+.qv2-shell[data-theme=light] .qv2-hero p:not(.qv2-eyebrow){color:#344f57}
+.qv2-shell[data-theme=light] .qv2-logo,.qv2-shell[data-theme=light] .qv2-primary{background:#087d65;color:#fff}
+.qv2-shell[data-theme=light] .qv2-nav button.active,.qv2-shell[data-theme=light] .qv2-menu button[aria-current=page]{background:#dcefe7;color:#114d40}
+.qv2-shell[data-theme=light] .qv2-nav button small{background:#096a56;color:white}
+.qv2-shell[data-theme=light] .qv2-secure{color:#117552}
+.qv2-shell[data-theme=light] .qv2-small{background:#e4f2ed;border-color:#a8cfc2;color:#165e49}
+.qv2-shell[data-theme=light] .qv2-callout,.qv2-shell[data-theme=light] .qv2-notice{background:#edf7f3;border-color:#a8cfc2}
+.qv2-shell[data-theme=light] .qv2-callout>svg{color:#087d65}
+.qv2-shell[data-theme=light] .qv2-movement-icon{background:#f8eedb;color:#87530e}
+.qv2-shell[data-theme=light] .qv2-movement-icon.incoming{background:#dcefe7;color:#087d65}
+.qv2-shell[data-theme=light] .qv2-badge.rejected{color:#a12d27}
+.qv2-shell[data-theme=light].qv2-login{background:radial-gradient(ellipse at top,#d5eee4,#f4f8f7 60%)}
+.qv2-shell[data-theme=light] .qv2-login-card{box-shadow:0 20px 70px #1a3d3017}
+.qv2-shell .qv2-positive{color:var(--success)}
+.qv2-shell .qv2-error{color:var(--danger)}
+.qv2-shell .qv2-currency,.qv2-shell .qv2-goal,.qv2-shell .qv2-ai-answer{background:var(--surface);border-color:var(--border)}
+.qv2-shell .qv2-row{border-color:var(--border)}
+.qv2-shell .qv2-icon,.qv2-shell .qv2-secondary{background:var(--button)}
+.qv2-shell input,.qv2-shell select,.qv2-shell .qv2-form textarea{background:var(--surface);border-color:var(--border)}
+.qv2-shell .qv2-modal{background:var(--panel)}
+.qv2-shell[data-theme=light] .qv2-badge{border-color:var(--border)}
+.qv2-shell .qv2-icon{min-height:44px;min-width:44px;padding:9px}
+.qv2-menu{position:absolute;top:calc(100% + 8px);right:clamp(12px,4vw,48px);width:min(330px,calc(100vw - 24px));max-height:calc(100dvh - 85px);overflow:auto;background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:10px;box-shadow:0 18px 45px #0003;z-index:20}
+.qv2-menu-heading{padding:9px 12px 13px;display:flex;flex-direction:column;gap:3px;font-weight:750}
+.qv2-menu-heading small{font-size:12px;color:var(--muted);font-weight:400;overflow-wrap:anywhere}
+.qv2-menu button{display:flex;align-items:center;gap:11px;width:100%;min-height:44px;padding:10px 12px;text-align:left;border:0;border-radius:9px;background:transparent;color:var(--text)}
+.qv2-menu button:hover,.qv2-menu button[aria-current=page]{background:var(--button)}
+.qv2-menu button svg:last-child:not(:first-child){margin-left:auto;color:var(--muted)}
+.qv2-menu-divider{border-top:1px solid var(--border);margin:7px 0}
+.qv2-dashboard-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+.qv2-dashboard-goal{margin:9px 0}
+.qv2-panel h3{font-size:13px;color:var(--muted);margin:14px 0 2px}
+.qv2-flow-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.qv2-flow-actions button{min-height:44px}
+.qv2-main .qv2-number{flex-wrap:wrap}
+@media(max-width:760px){
+ .qv2-nav .qv2-desktop-only{display:none}
+ .qv2-nav button{min-height:52px;line-height:1.1;font-size:11px}
+ .qv2-main{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+ .qv2-dashboard-grid{grid-template-columns:minmax(0,1fr);gap:0}
+ .qv2-menu{right:12px;max-height:calc(100dvh - 150px)}
+ .qv2-section-header input,.qv2-section-header select{max-width:100%}
+ .qv2-row>strong,.qv2-evidence-right strong{white-space:normal;overflow-wrap:anywhere}
+}
+@media(max-width:360px){.qv2-nav button{font-size:10px}.qv2-top{padding-inline:12px}.qv2-brand{gap:6px;font-size:16px}.qv2-stat-grid{grid-template-columns:1fr 1fr}.qv2-stat:last-child{grid-column:1/-1}}
+.qv2-password-field{display:flex;align-items:stretch;gap:8px}
+.qv2-password-field input{flex:1;min-width:0}
+.qv2-login-card .qv2-remember{display:flex;align-items:flex-start;gap:9px;font-size:13px}
+.qv2-remember input{width:18px;height:18px;flex-shrink:0;accent-color:var(--accent);margin:2px 0 0}
+.qv2-login-card .qv2-login-note{margin:0!important}
+/* Category icon and color identify the class, never infer a new financial label. */
+.qv2-cat-icon{--cat:#a7bac7;display:inline-grid;place-items:center;flex:0 0 37px;width:37px;height:37px;border-radius:12px;color:var(--cat);background:color-mix(in srgb,var(--cat) 14%,var(--panel));border:1px solid color-mix(in srgb,var(--cat) 24%,var(--border))}
+.qv2-cat-icon.cat-health{--cat:#fb9eaf}.qv2-cat-icon.cat-electricity{--cat:#f6c96b}.qv2-cat-icon.cat-entertainment{--cat:#c9b0ff}.qv2-cat-icon.cat-food,.qv2-cat-icon.cat-groceries{--cat:#ffb27d}.qv2-cat-icon.cat-housing,.qv2-cat-icon.cat-income,.qv2-cat-icon.cat-salary,.qv2-cat-icon.cat-investment{--cat:#64dbb0}.qv2-cat-icon.cat-shopping,.qv2-cat-icon.cat-gift{--cat:#f2a5df}.qv2-cat-icon.cat-transport,.qv2-cat-icon.cat-phone,.qv2-cat-icon.cat-education{--cat:#8acaff}.qv2-cat-icon.cat-tech,.qv2-cat-icon.cat-transfer{--cat:#b4bfff}.qv2-cat-icon.cat-music{--cat:#dfb1ff}.qv2-cat-icon.cat-cash,.qv2-cat-icon.cat-expense{--cat:#ebbe79}
+.qv2-shell[data-theme=light] .qv2-cat-icon{--cat:#536977}.qv2-shell[data-theme=light] .cat-health{--cat:#a5234b}.qv2-shell[data-theme=light] .cat-electricity,.qv2-shell[data-theme=light] .cat-cash,.qv2-shell[data-theme=light] .cat-expense{--cat:#895200}.qv2-shell[data-theme=light] .cat-entertainment,.qv2-shell[data-theme=light] .cat-tech,.qv2-shell[data-theme=light] .cat-transfer,.qv2-shell[data-theme=light] .cat-music{--cat:#6842aa}.qv2-shell[data-theme=light] .cat-food,.qv2-shell[data-theme=light] .cat-groceries{--cat:#a64b16}.qv2-shell[data-theme=light] .cat-housing,.qv2-shell[data-theme=light] .cat-income,.qv2-shell[data-theme=light] .cat-salary,.qv2-shell[data-theme=light] .cat-investment{--cat:#10694f}.qv2-shell[data-theme=light] .cat-shopping,.qv2-shell[data-theme=light] .cat-gift{--cat:#96357c}.qv2-shell[data-theme=light] .cat-transport,.qv2-shell[data-theme=light] .cat-phone,.qv2-shell[data-theme=light] .cat-education{--cat:#1d619c}
+.qv2-cat-title{display:flex;align-items:center;gap:10px}
+@media(max-width:360px){.qv2-cat-icon{width:32px;height:32px;flex-basis:32px;border-radius:9px}.qv2-cat-icon svg{width:17px;height:17px}}

@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { AdvisorConfig, AdvisorPrompt, AdvisorProvider, CurrentAccount, CurrentBudget, CurrentGoal, Evidence, HistoricalAccount, HistoricalBudget, HistoricalGoal, LearnedRule, InvoiceObligation, RecurringCommitment, Movement, Snapshot } from './model';
 import { validMinor } from './model';
+import {quantaSessionStorage} from './session-preferences';
 
 const env = (import.meta as ImportMeta & { env: Record<string, string | undefined> }).env;
 export function createQuantaClient() {
@@ -12,7 +13,7 @@ export function createQuantaClient() {
   return createClient(url, key, {
     db: { schema: 'public' },
     auth: {
-      storage: window.sessionStorage,
+      storage: quantaSessionStorage,
       storageKey: 'quanta-v2-auth',
       persistSession: true,
       autoRefreshToken: true,
