@@ -2,9 +2,9 @@ import React from 'react';
 import {ChevronLeft,ChevronRight,Wallet,TrendingUp,TrendingDown} from 'lucide-react';
 import {money,monthInSantoDomingo,totalsByCurrency,type Snapshot} from './model';
 import {accountTotals,budgetsForMonth,monthLabel,shiftMonth} from './period-summary';
-import {nextWindow} from './cash-calendar';
-export function MonthPicker({month,onChange}:{month:string;onChange:(month:string)=>void}){
- return <div className="qv2-month-picker"><button className="qv2-icon" aria-label="Mes anterior" onClick={()=>onChange(shiftMonth(month,-1))}><ChevronLeft size={20}/></button><strong>{monthLabel(month)}</strong><button className="qv2-icon" aria-label="Mes siguiente" disabled={month>=monthInSantoDomingo()} onClick={()=>onChange(shiftMonth(month,1))}><ChevronRight size={20}/></button></div>
+import {commitmentsForMonth} from './cash-calendar';
+export function MonthPicker({month,onChange,max=monthInSantoDomingo()}:{month:string;onChange:(month:string)=>void;max?:string}){
+ return <div className="qv2-month-picker"><button className="qv2-icon" aria-label="Mes anterior" onClick={()=>onChange(shiftMonth(month,-1))}><ChevronLeft size={20}/></button><strong>{monthLabel(month)}</strong><button className="qv2-icon" aria-label="Mes siguiente" disabled={month>=max} onClick={()=>onChange(shiftMonth(month,1))}><ChevronRight size={20}/></button></div>
 }
 export function BudgetOverview({data,month}:{data:Snapshot;month:string}){
  const groups=budgetsForMonth(data.currentBudgets,data.current,month);
@@ -16,7 +16,7 @@ export function AccountOverview({data}:{data:Snapshot}){
 }
 export function MoneyFlowCard({data,month,direction}:{data:Snapshot;month:string;direction:'income'|'expenses'}){
  const confirmed=totalsByCurrency(data.current.filter(r=>r.occurred_on.startsWith(month)));
- const planned=data.recurring.filter(r=>r.active&&r.direction===(direction==='income'?'income':'expense')&&nextWindow(r)[0]?.startsWith(month));
+ const planned=commitmentsForMonth(data.recurring,month).filter(c=>c.state==='expected'&&c.r.direction===(direction==='income'?'income':'expense')).map(c=>c.r);
  const currencies=[...new Set([...Object.keys(confirmed),...planned.map(x=>x.currency),...data.currentBudgets.filter(b=>!b.archived&&b.period==='monthly').map(b=>b.currency)])];
- return <div className="qv2-summary-grid">{(currencies.length?currencies:['DOP']).map(c=>{const amount=direction==='income'?confirmed[c]?.income??0:confirmed[c]?.outflow??0;const p=planned.filter(r=>r.currency===c),expected=p.reduce((s,r)=>s+(r.amount_minor??0),0);return <article className={'qv2-summary-card '+(direction==='income'?'income':'expense')} key={c}><div className="qv2-summary-label">{direction==='income'?<TrendingUp size={18}/>:<TrendingDown size={18}/>} {direction==='income'?'Ingresos recibidos':'Egresos registrados'} · {c}</div><div className="qv2-summary-big">{money(amount,c)}</div><div className="qv2-number"><span>{direction==='income'?'Compromisos previstos':'Salidas previstas'}</span><strong>{p.length?money(expected,c):'Sin previsiones'}</strong></div>{p.some(r=>r.amount_minor===null)&&<p className="qv2-note">Hay compromisos sin importe confirmado.</p>}<p className="qv2-note">No se suma lo previsto a lo confirmado. Datos registrados, no saldo disponible.</p></article>})}</div>
+ return <div className="qv2-summary-grid">{(currencies.length?currencies:['DOP']).map(c=>{const amount=direction==='income'?confirmed[c]?.income??0:confirmed[c]?.outflow??0;const p=planned.filter(r=>r.currency===c),expected=p.reduce((s,r)=>s+(r.amount_minor??0),0);return <article className={'qv2-summary-card '+(direction==='income'?'income':'expense')} key={c}><div className="qv2-summary-label">{direction==='income'?<TrendingUp size={18}/>:<TrendingDown size={18}/>} {direction==='income'?'Ingresos recibidos':'Egresos registrados'} · {c}</div><div className="qv2-summary-big">{money(amount,c)}</div><div className="qv2-number"><span>{direction==='income'?'Compromisos previstos':'Salidas previstas'}</span><strong>{p.length?money(expected,c):data.unavailable?.includes('compromisos recurrentes')?'No disponible':'Sin previsiones'}</strong></div>{p.some(r=>r.amount_minor===null)&&<p className="qv2-note">Hay compromisos sin importe confirmado.</p>}<p className="qv2-note">No se suma lo previsto a lo confirmado. Datos registrados, no saldo disponible.</p></article>})}</div>
 }

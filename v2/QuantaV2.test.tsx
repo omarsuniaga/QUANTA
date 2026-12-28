@@ -1,8 +1,9 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import QuantaV2 from './QuantaV2';
-import { EMPTY_SNAPSHOT, money, monthInSantoDomingo } from './model';
+import userEvent from '@testing-library/user-event';
+import { AccessDeniedError, SessionRenewalError, EMPTY_SNAPSHOT, money, monthInSantoDomingo, todayInSantoDomingo } from './model';
 const mocks=vi.hoisted(()=>({
   getSession:vi.fn(), signInWithPassword:vi.fn(), signOut:vi.fn(),
   onAuthStateChange:vi.fn(), load:vi.fn(), confirm:vi.fn(), save:vi.fn(), manual:vi.fn(),learn:vi.fn(),toggle:vi.fn()
@@ -88,4 +89,155 @@ describe('QUANTA v2 authenticated interface',()=>{
     expect(within(screen.getByRole('dialog')).getByLabelText('Tipo')).toHaveValue('income');
   });
   it('fails closed if authenticated account has no authorized owner',async()=>{mocks.load.mockRejectedValue(new Error('Esta cuenta no tiene acceso autorizado a QUANTA.'));render(<QuantaV2/>);expect(await screen.findByRole('alert')).toHaveTextContent('no tiene acceso autorizado');expect(screen.queryByText('Histórico ficticio')).not.toBeInTheDocument();});
+
+  it('preserves movements on a partial failure, distinguishes missing goals, and disables exports',async()=>{
+    const current=[{id:'partial',occurred_on:monthInSantoDomingo()+'-01',kind:'income',currency:'DOP',amount_minor:123456,description:'Ingreso conservado'}];
+    mocks.load.mockResolvedValue({...fixture,current,unavailable:['plantillas del Coach','metas']});
+    render(<QuantaV2/>);
+    expect(await screen.findByText('Ingreso conservado')).toBeVisible();
+    expect(screen.getByText(/No se pudo cargar: plantillas del Coach, metas/)).toBeVisible();
+    expect(screen.getByText('Metas no disponibles en esta carga.')).toBeVisible();
+    expect(screen.queryByText('Define cuánto quieres ahorrar y sigue tu progreso.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Abrir menú'}));
+    fireEvent.click(within(screen.getByLabelText('Menú y ajustes')).getByRole('button',{name:'Configuración'}));
+    fireEvent.click(screen.getByRole('button',{name:'Datos'}));
+    expect(screen.getByText(/No se puede exportar ahora/)).toBeVisible();
+    expect(screen.queryByRole('button',{name:'JSON'})).not.toBeInTheDocument();
+  });
+  it('retains last successful data on network failure but clears it on revoked access',async()=>{
+    const current=[{id:'old-income',occurred_on:monthInSantoDomingo()+'-01',kind:'income',currency:'DOP',amount_minor:123456,description:'Importe privado ficticio'}];
+    mocks.load.mockResolvedValue({...fixture,current});
+    render(<QuantaV2/>);
+    expect(await screen.findByText('Importe privado ficticio')).toBeVisible();
+    mocks.load.mockRejectedValueOnce(new Error('Sin conexión'));
+    fireEvent.click(screen.getByRole('button',{name:'Actualizar datos'}));
+    expect(await screen.findByText(/Mostramos los últimos datos cargados/)).toBeVisible();
+    expect(screen.getByText('Importe privado ficticio')).toBeVisible();
+    expect(screen.getByText(/Sin conexión · datos de/)).toBeVisible();
+    mocks.load.mockRejectedValueOnce(new AccessDeniedError('Esta cuenta no tiene acceso autorizado a QUANTA.'));
+    fireEvent.click(screen.getByRole('button',{name:'Reintentar'}));
+    expect(await screen.findByText(/no tiene acceso autorizado/)).toBeVisible();
+    expect(screen.queryByText('Importe privado ficticio')).not.toBeInTheDocument();
+    expect(screen.queryByText(money(123456,'DOP'))).not.toBeInTheDocument();
+  });
+  it('shows overdue commitments on expenses, lets them be checked without booking payment, and forecasts future months',async()=>{
+    localStorage.removeItem('quanta-checked-commitments:synthetic-user');
+    vi.setSystemTime(new Date('2026-12-28T12:00:00Z'));
+    const today=todayInSantoDomingo(),month=today.slice(0,7);
+    const recurring=[{id:'overdue',owner_id:'synthetic-owner',service_key:'manual:overdue',name:'Compromiso ficticio',direction:'expense',currency:'DOP',amount_minor:10000,frequency:'monthly',day_start:1,day_end:1,latest_due_on:null,next_on:null,next_window_end:null,date_basis:'manual_window',source_type:'manual',observed_months:0,active:true}];
+    mocks.load.mockResolvedValue({...fixture,recurring});
+    render(<QuantaV2/>);await screen.findByText('Tu dinero de un vistazo');
+    fireEvent.click(within(screen.getByLabelText('Navegación principal')).getByRole('button',{name:'Gastos'}));
+    const active=()=>within(document.querySelector('[data-active-view=true]') as HTMLElement);
+    expect(active().getByText('Pago por comprobar')).toBeVisible();
+    expect(active().getByText('Sin previsiones')).toBeVisible();
+    fireEvent.click(active().getByRole('button',{name:'Ya lo comprobé: Compromiso ficticio'}));
+    expect(active().queryByText('Pago por comprobar')).not.toBeInTheDocument();
+    expect(mocks.manual).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem('quanta-checked-commitments:synthetic-user')!)).toEqual(['overdue:'+month+'-01']);
+    fireEvent.click(active().getByRole('button',{name:'Mes siguiente'}));
+    expect(active().getByText('Compromiso ficticio')).toBeVisible();
+    expect(active().queryByText('Pago por comprobar')).not.toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it('shows carried month-end checks on Inicio, Ingresos and Calendario in January without booking them',async()=>{
+    vi.setSystemTime(new Date('2027-01-01T12:00:00Z'));
+    try {
+      localStorage.removeItem('quanta-checked-commitments:synthetic-user');
+      const recurring=[{id:'month-end-income',owner_id:'synthetic-owner',service_key:'manual:month-end',name:'Ingreso de fin de mes',direction:'income',currency:'DOP',amount_minor:50000,frequency:'monthly',day_start:30,day_end:31,latest_due_on:null,next_on:null,next_window_end:null,date_basis:'manual_window',source_type:'manual',observed_months:0,active:true}];
+      mocks.load.mockResolvedValue({...fixture,recurring});
+      render(<QuantaV2/>);await screen.findByText('Tu dinero de un vistazo');
+      const active=()=>within(document.querySelector('[data-active-view=true]') as HTMLElement);
+      expect(active().getByText('Cobro por comprobar')).toBeVisible();
+      expect(active().getByText('Previsto 2026-12-30 a 2026-12-31')).toBeVisible();
+      fireEvent.click(within(screen.getByLabelText('Navegación principal')).getByRole('button',{name:'Ingresos'}));
+      expect(active().getByText('Cobro por comprobar')).toBeVisible();
+      fireEvent.click(active().getByRole('button',{name:'Calendario'}));
+      expect(active().getByText('Cobro por comprobar')).toBeVisible();
+      fireEvent.click(active().getByRole('button',{name:'Ya lo comprobé: Ingreso de fin de mes'}));
+      expect(active().queryByText('Cobro por comprobar')).not.toBeInTheDocument();
+      expect(mocks.manual).not.toHaveBeenCalled();
+    }finally{vi.useRealTimers();}
+  });
+  it('preserves a transient session failure and presents an explicit way to sign in again',async()=>{
+    const current=[{id:'session-income',occurred_on:monthInSantoDomingo()+'-01',kind:'income',currency:'DOP',amount_minor:345678,description:'Ingreso durante renovación'}];
+    mocks.load.mockResolvedValue({...fixture,current});mocks.signOut.mockResolvedValue({error:null});
+    render(<QuantaV2/>);expect(await screen.findByText('Ingreso durante renovación')).toBeVisible();
+    mocks.load.mockRejectedValueOnce(new SessionRenewalError('No se pudo renovar tu sesión. Reintenta o vuelve a entrar.'));
+    fireEvent.click(screen.getByRole('button',{name:'Actualizar datos'}));
+    expect(await screen.findByText(/No se pudo renovar tu sesión/)).toBeVisible();
+    expect(screen.getByText('Ingreso durante renovación')).toBeVisible();
+    expect(screen.getByText(/Sesión por renovar · datos de/)).toBeVisible();
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button',{name:'Volver a entrar'}));
+    await waitFor(()=>expect(mocks.signOut).toHaveBeenCalledWith({scope:'local'}));
+  });
+  it('does not unlock export or remove the stale warning during a delayed retry',async()=>{
+    render(<QuantaV2/>);await screen.findByText('Tu dinero de un vistazo');
+    fireEvent.click(screen.getByRole('button',{name:'Abrir menú'}));
+    fireEvent.click(within(screen.getByLabelText('Menú y ajustes')).getByRole('button',{name:'Configuración'}));
+    fireEvent.click(screen.getByRole('button',{name:'Datos'}));
+    expect(screen.getByRole('button',{name:'JSON'})).toBeVisible();
+    mocks.load.mockRejectedValueOnce(new Error('Red inestable'));
+    fireEvent.click(screen.getByRole('button',{name:'Actualizar datos'}));
+    expect(await screen.findByText(/Red inestable.*Mostramos los últimos datos cargados/)).toBeVisible();
+    expect(screen.getByText(/No se puede exportar ahora/)).toBeVisible();
+    let resolve!: (value:unknown)=>void;
+    mocks.load.mockImplementationOnce(()=>new Promise(r=>{resolve=r;}));
+    fireEvent.click(screen.getByRole('button',{name:'Reintentar'}));
+    expect(screen.getByRole('button',{name:'Reintentando…'})).toBeDisabled();
+    expect(screen.getByText(/Mostramos los últimos datos cargados/)).toBeVisible();
+    expect(screen.getByText(/No se puede exportar ahora/)).toBeVisible();
+    for(const name of ['JSON','CSV','PDF'])expect(screen.queryByRole('button',{name})).not.toBeInTheDocument();
+    await act(async()=>resolve(fixture));
+    expect(await screen.findByRole('button',{name:'JSON'})).toBeVisible();
+    expect(screen.queryByText(/Mostramos los últimos datos cargados/)).not.toBeInTheDocument();
+  },15000);
+  it('distinguishes unavailable invoices, rules, notifications and prompts from genuine empty sections',async()=>{
+    mocks.load.mockResolvedValue({...fixture,inbox:[],unavailable:['facturas','reglas aprendidas','plantillas del Coach','configuración del Coach','metas']});
+    render(<QuantaV2/>);await screen.findByText('Tu dinero de un vistazo');
+    fireEvent.click(screen.getByRole('button',{name:/Por revisar/}));
+    expect(screen.getByText(/Facturas no disponibles en esta carga/)).toBeVisible();
+    expect(screen.getByText(/Reglas aprendidas no disponibles en esta carga/)).toBeVisible();
+    expect(screen.queryByText('Todavía no hay facturas detectadas.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Aún no hay reglas creadas por ti/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:/Abrir notificaciones/}));
+    expect(screen.getByText(/Las alertas pueden estar incompletas/)).toBeVisible();
+    expect(screen.queryByText('No hay alertas en esta vista.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Abrir menú'}));
+    fireEvent.click(within(screen.getByLabelText('Menú y ajustes')).getByRole('button',{name:'Configuración'}));
+    fireEvent.click(screen.getByRole('button',{name:'IA'}));
+    expect(screen.getByText(/Plantillas del Coach no disponibles en esta carga/)).toBeVisible();
+    expect(screen.getByText(/Configuración del Coach no disponible en esta carga/)).toBeVisible();
+    expect(screen.queryByText('No hay plantilla disponible.')).not.toBeInTheDocument();
+  });
+  it('moves focus to the active heading when a confirmed notice disables and removes its opener',async()=>{
+    const user=userEvent.setup();
+    render(<QuantaV2/>);await screen.findByText('Tu dinero de un vistazo');
+    await user.click(screen.getByRole('button',{name:/Por revisar/}));
+    const opener=await screen.findByRole('button',{name:'Confirmar'});
+    await user.click(opener);
+    let resolve!: (value:string)=>void;mocks.confirm.mockImplementationOnce(()=>new Promise(r=>{resolve=r;}));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Confirmar'}));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toBeDisabled();
+    expect(screen.getByRole('heading',{name:'Conciliación',level:1})).toHaveFocus();
+    mocks.load.mockResolvedValue({...fixture,inbox:[]});
+    await act(async()=>resolve('confirmed-tx'));
+    expect(screen.getByRole('heading',{name:'Conciliación',level:1})).toHaveFocus();
+  });
+  it('moves focus to the view heading after archiving removes the Edit button',async()=>{
+    const user=userEvent.setup();
+    const account={owner_id:'synthetic-owner',id:'account',name:'Cuenta ficticia para archivar',currency:'DOP',balance_minor:null,as_of:null,archived:false};
+    mocks.load.mockResolvedValue({...fixture,currentAccounts:[account]});
+    render(<QuantaV2/>);await screen.findByText('Tu dinero de un vistazo');
+    await user.click(within(screen.getByRole('heading',{name:'Mis cuentas'}).closest('section')!).getByRole('button',{name:'Gestionar'}));
+    const opener=screen.getByRole('button',{name:'Editar'});await user.click(opener);
+    mocks.save.mockImplementationOnce(async()=>{mocks.load.mockResolvedValue({...fixture,currentAccounts:[{...account,archived:true}]});return 'account';});
+    await user.click(within(screen.getByRole('dialog')).getByRole('button',{name:/Archivar/}));
+    await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(opener).not.toBeInTheDocument();
+    expect(screen.getByRole('heading',{name:'Presupuesto',level:1})).toHaveFocus();
+  });
 });
