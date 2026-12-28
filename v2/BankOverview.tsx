@@ -3,7 +3,15 @@ import {Building2} from 'lucide-react';
 import {type Snapshot,money,monthInSantoDomingo} from './model';
 import {bankBreakdown} from './period-summary';
 import {MonthPicker} from './FinanceCards';
-export default function BankOverview({data}:{data:Snapshot}){
+export default function BankOverview({data,compact=false}:{data:Snapshot;compact?:boolean}){
  const [month,setMonth]=useState(monthInSantoDomingo()),groups=bankBreakdown(data.current,month);
- return <section className="qv2-panel"><div className="qv2-section-header"><h2>Actividad por banco</h2><Building2 size={22}/></div><MonthPicker month={month} onChange={setMonth}/><p className="qv2-note">El banco procede del aviso original conciliado. Si hay varias cuentas del mismo banco, esta vista no supone cuál se utilizó.</p><div className="qv2-goals">{groups.map(g=><article className="qv2-goal" key={g.bank+'|'+g.currency}><h3>{g.bank} · {g.currency}</h3><div className="qv2-number"><span>Ingresos</span><strong className="qv2-positive">{money(g.income,g.currency)}</strong></div><div className="qv2-number"><span>Gastos registrados</span><strong>{money(g.expense,g.currency)}</strong></div><div className="qv2-number"><span>Retiros de efectivo</span><strong>{money(g.withdrawal,g.currency)}</strong></div><p className="qv2-note">{g.count} movimientos. Los retiros no se repiten como gasto al mostrar el total por banco.</p></article>)}</div>{!groups.length&&<p className="qv2-empty">No hay movimientos confirmados en este período.</p>}</section>
+ const verified=groups.filter(g=>g.bank!=='Sin banco verificado');
+ const unidentified=groups.filter(g=>g.bank==='Sin banco verificado');
+ return <section className="qv2-panel"><div className="qv2-section-header"><h2>{compact?'Mis gastos por banco':'Actividad por banco'}</h2><Building2 size={22}/></div><MonthPicker month={month} onChange={setMonth}/>
+ <div className="qv2-goals">{(['Popular','Banreservas'] as const).map(bank=>{
+   const entries=verified.filter(g=>g.bank===bank);
+   return <article className="qv2-goal" key={bank}><h3>{bank}</h3>{entries.length?entries.map(g=><div key={g.currency} className="qv2-bank-currency"><span>{g.currency}</span><div className="qv2-number"><span>Gastado</span><strong>{money(g.expense,g.currency)}</strong></div>{(!compact||g.income>0)&&<div className="qv2-number"><span>Ingresos</span><strong className="qv2-positive">{money(g.income,g.currency)}</strong></div>}{(!compact||g.withdrawal>0)&&<div className="qv2-number"><span>Retiros de efectivo</span><strong>{money(g.withdrawal,g.currency)}</strong></div>}</div>):<p className="qv2-note">Sin registros confirmados en este mes.</p>}</article>
+ })}</div>
+ {unidentified.length>0&&<p className="qv2-note">También hay {unidentified.reduce((sum,g)=>sum+g.count,0)} movimientos sin banco verificado; no se asignan a Popular ni Banreservas.</p>}
+ <p className="qv2-note">Gastos conciliados en tu espacio personal. El banco se identifica según el aviso original, no el titular ni una tarjeta específica. Los retiros se muestran aparte y no se suman como compras.</p></section>
 }
