@@ -1,0 +1,9 @@
+import React,{useState} from 'react';
+import {getFinancialPrefs,setFinancialPrefs,STRATEGIES,type Strategy} from './financial-preferences';
+import {type Snapshot,totalsByCurrency,money,monthInSantoDomingo} from './model';
+export default function FinancialPreferences({data,settings=false}:{data:Snapshot;settings?:boolean}){
+ const [prefs,setPrefs]=useState(getFinancialPrefs);
+ const set=(currency:string,strategy:Strategy)=>{setPrefs({currency,strategy});setFinancialPrefs(currency,strategy)};
+ const strategy=STRATEGIES[prefs.strategy],month=monthInSantoDomingo(),income=totalsByCurrency(data.current.filter(r=>r.occurred_on.startsWith(month)))[prefs.currency]?.income??0;
+ return <section className="qv2-panel"><p className="qv2-eyebrow">{settings?'PREFERENCIAS FINANCIERAS':'ESTRATEGIA DE AHORRO'}</p><h2>{settings?'Moneda y estrategia':'Tu plan de ahorro'}</h2><div className="qv2-form"><label>Moneda preferida<select value={prefs.currency} onChange={e=>set(e.target.value,prefs.strategy)}><option value="DOP">Peso dominicano (DOP)</option><option value="USD">Dólar estadounidense (USD)</option></select></label><label>Estrategia<select value={prefs.strategy} onChange={e=>set(prefs.currency,e.target.value as Strategy)}>{Object.entries(STRATEGIES).map(([key,v])=><option key={key} value={key}>{v.name}</option>)}</select></label><p>{strategy.description}</p>{strategy.savePercent!==null&&<p className="qv2-note">Aporte teórico sobre ingresos confirmados del mes: <strong>{money(Math.round(income*strategy.savePercent/100),prefs.currency)}</strong>. Antes de ahorrar, hay que cubrir obligaciones y gastos necesarios. No es una recomendación de transferir dinero.</p>}</div><p className="qv2-note">La moneda preferida se usa para la presentación del análisis; no convierte ni mezcla monedas. La preferencia se guarda en este dispositivo.</p></section>
+}

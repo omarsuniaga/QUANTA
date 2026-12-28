@@ -1,26 +1,10 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
-import { ToastProvider, AuthProvider, SettingsProvider, TransactionsProvider, I18nProvider } from './contexts';
-
-const rootElement = document.getElementById('root');
-if (!rootElement) {
-  throw new Error("Could not find root element to mount to");
-}
-
-const root = ReactDOM.createRoot(rootElement);
-root.render(
-  <React.StrictMode>
-    <I18nProvider>
-      <ToastProvider>
-        <AuthProvider>
-          <SettingsProvider>
-            <TransactionsProvider>
-              <App />
-            </TransactionsProvider>
-          </SettingsProvider>
-        </AuthProvider>
-      </ToastProvider>
-    </I18nProvider>
-  </React.StrictMode>
+const env=(import.meta as ImportMeta & {env:Record<string,string|undefined>}).env;
+const backend=env.VITE_QUANTA_BACKEND ?? 'firebase';
+const Root=backend==='supabase'?React.lazy(()=>import('./v2/QuantaV2')):backend==='firebase'?React.lazy(()=>import('./LegacyRoot')):null;
+const element=document.getElementById('root');
+if(!element) throw new Error('Root element missing');
+ReactDOM.createRoot(element).render(
+  <React.StrictMode><Suspense fallback={<p role="status">Cargando QUANTA…</p>}>{Root?<Root/>:<p role="alert">Configuración de QUANTA inválida.</p>}</Suspense></React.StrictMode>
 );
