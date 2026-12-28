@@ -180,4 +180,88 @@ begin
  if today>d and not exists(select 1 from quanta.recurring_schedule where name='CEPM' and pending_window_start=d and pending_window_end=d and next_on>d) then raise exception 'Invoice overdue lost while forecasting';end if;
  if not exists(select 1 from quanta.recurring_schedule where name='OpenAI' and next_on=d and next_window_end=d) then raise exception 'Expired estimated window removed';end if;
 end $recurring$;
+-- C: invoice evidence alone may move from a void payment to a uniquely matched replacement.
+-- Separate fictional owner, amounts and bank notices exercise the actual public correction RPC.
+insert into quanta.owners(id,legacy_user_id,auth_user_id) values
+('55555555-5555-4555-8555-555555555555','invoice-closure-fiction','dddddddd-dddd-4ddd-8ddd-dddddddddddd');
+insert into quanta.import_runs(owner_id,id,source,source_key) values
+('55555555-5555-4555-8555-555555555555','55555555-5555-4555-8555-555555555556','gmail','invoice-closure-fixture');
+-- A comes after void; B comes before void; C has two confirmed candidates;
+-- D has none; E has two competing invoices for its one confirmed candidate.
+insert into quanta.source_records(owner_id,run_id,source,record_kind,source_key,status,payload)
+select '55555555-5555-4555-8555-555555555555','55555555-5555-4555-8555-555555555556','gmail','provider_invoice','invoice-'||label,'pending',
+jsonb_build_object('provider','Claro','status','invoice_only_not_expense','date_received','2026-12-10','amount_cents',amount,'currency','DOP')
+from (values('a',150000),('b',160000),('c',170000),('d',180000),('e',190000)) fixtures(label,amount);
+insert into quanta.transactions(owner_id,id,kind,occurred_on,amount_minor,currency,description,source,source_key,status)
+select '55555555-5555-4555-8555-555555555555','old-'||label,'expense','2026-12-11',amount,'DOP','Claro Ficticio','gmail','bank-old-'||label,'confirmed'
+from (values('a',150000),('b',160000),('c',170000),('d',180000),('e',190000)) fixtures(label,amount);
+insert into quanta.source_records(owner_id,run_id,source,record_kind,source_key,status,payload)
+select t.owner_id,'55555555-5555-4555-8555-555555555556','gmail','bank_notice',t.source_key,'linked',
+jsonb_build_object('merchant','Claro Ficticio','amount_cents',t.amount_minor,'currency',t.currency,'status','approved','ref',t.source_key,'type','expense','date',t.occurred_on::text,'bank','Popular')
+from quanta.transactions t where t.owner_id='55555555-5555-4555-8555-555555555555';
+insert into quanta.transaction_evidence(owner_id,transaction_id,evidence_id)
+select t.owner_id,t.id,s.id from quanta.transactions t join quanta.source_records s on s.owner_id=t.owner_id and s.source_key=t.source_key
+where t.owner_id='55555555-5555-4555-8555-555555555555';
+do $initial_invoice$
+begin
+ if quanta.reconcile_invoice_evidence('55555555-5555-4555-8555-555555555555')->>'invoices_linked'<>'5' then raise exception 'C initial invoices not reconciled';end if;
+end $initial_invoice$;
+insert into quanta.transactions(owner_id,id,kind,occurred_on,amount_minor,currency,description,source,source_key,status)
+values ('55555555-5555-4555-8555-555555555555','new-b','expense','2026-12-12',160000,'DOP','Claro Ficticio','gmail','bank-new-b','confirmed');
+do $before_void$
+begin
+ if quanta.reconcile_invoice_evidence('55555555-5555-4555-8555-555555555555')->>'invoices_linked'<>'0' then raise exception 'C relinked before void';end if;
+end $before_void$;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','dddddddd-dddd-4ddd-8ddd-dddddddddddd',true);
+select public.quanta_void_movement(id,revision,'Anular pago equivocado ficticio') from public.quanta_current_movements where id in ('old-a','old-b','old-c','old-d','old-e');
+do $unverified$
+begin
+ if (select count(*) from public.quanta_invoice_obligations where payment_status='payment_unverified')<>5 then raise exception 'C void invoice should be unverified';end if;
+end $unverified$;
+reset role;
+insert into quanta.transactions(owner_id,id,kind,occurred_on,amount_minor,currency,description,source,source_key,status)
+select '55555555-5555-4555-8555-555555555555',label,'expense','2026-12-12',amount,'DOP','Claro Ficticio','gmail','bank-'||label,'confirmed'
+from (values('new-a',150000),('new-c-1',170000),('new-c-2',170000),('new-e',190000)) fixtures(label,amount);
+insert into quanta.source_records(owner_id,run_id,source,record_kind,source_key,status,payload)
+select t.owner_id,'55555555-5555-4555-8555-555555555556','gmail','bank_notice',t.source_key,'linked',
+jsonb_build_object('merchant','Claro Ficticio','amount_cents',t.amount_minor,'currency',t.currency,'status','approved','ref',t.source_key,'type','expense','date',t.occurred_on::text,'bank','Popular')
+from quanta.transactions t where t.owner_id='55555555-5555-4555-8555-555555555555' and t.id like 'new-%';
+insert into quanta.transaction_evidence(owner_id,transaction_id,evidence_id)
+select t.owner_id,t.id,s.id from quanta.transactions t join quanta.source_records s on s.owner_id=t.owner_id and s.source_key=t.source_key
+where t.owner_id='55555555-5555-4555-8555-555555555555' and t.id like 'new-%';
+insert into quanta.source_records(owner_id,run_id,source,record_kind,source_key,status,payload)
+values('55555555-5555-4555-8555-555555555555','55555555-5555-4555-8555-555555555556','gmail','provider_invoice','competing-invoice-e','pending',
+'{"provider":"Claro","status":"invoice_only_not_expense","date_received":"2026-12-10","amount_cents":190000,"currency":"DOP"}');
+do $relink_invoice$
+declare o uuid:='55555555-5555-4555-8555-555555555555'; x jsonb;
+begin
+ x:=quanta.reconcile_invoice_evidence(o);
+ if x->>'invoices_linked'<>'2' then raise exception 'C relink expected two unique replacements, got %',x;end if;
+ if (select count(*) from quanta.transaction_evidence e join quanta.source_records s on s.owner_id=e.owner_id and s.id=e.evidence_id
+     where e.owner_id=o and (s.source_key,e.transaction_id) in (('invoice-a','new-a'),('invoice-b','new-b')))<>2 then raise exception 'C replacements not linked';end if;
+ if (select count(*) from quanta.transaction_evidence e join quanta.source_records s on s.owner_id=e.owner_id and s.id=e.evidence_id
+     where e.owner_id=o and (s.source_key,e.transaction_id) in (('invoice-c','old-c'),('invoice-d','old-d'),('invoice-e','old-e')))<>3 then raise exception 'C ambiguous or absent replacement moved';end if;
+ if (select count(*) from quanta.transaction_evidence e join quanta.source_records s on s.owner_id=e.owner_id and s.id=e.evidence_id
+     where e.owner_id=o and s.record_kind='bank_notice' and s.source_key='bank-'||e.transaction_id)<>10 then raise exception 'C bank notice association altered';end if;
+ if (select count(*) from quanta.transactions where owner_id=o)<>10 then raise exception 'C ledger changed';end if;
+ if quanta.reconcile_invoice_evidence(o)->>'invoices_linked'<>'0' then raise exception 'C retry not idempotent';end if;
+end $relink_invoice$;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','dddddddd-dddd-4ddd-8ddd-dddddddddddd',true);
+select public.quanta_restore_movement('old-a',1,'Restauración ficticia para comprobar vínculo');
+do $restored_invoice$
+begin
+ if (select count(*) from public.quanta_invoice_obligations where payment_status='paid_confirmed')<>2 then raise exception 'C replacement not exposed as paid';end if;
+end $restored_invoice$;
+reset role;
+do $restore_keeps_replacement$
+declare o uuid:='55555555-5555-4555-8555-555555555555';
+begin
+ if quanta.reconcile_invoice_evidence(o)->>'invoices_linked'<>'0' then raise exception 'C restored payment changed reconciled invoice';end if;
+ if (select count(*) from quanta.transaction_evidence e join quanta.source_records s on s.owner_id=e.owner_id and s.id=e.evidence_id
+     where e.owner_id=o and s.source_key='invoice-a' and e.transaction_id='new-a')<>1 then raise exception 'C restored payment stole invoice';end if;
+ if (select count(*) from quanta.transaction_evidence e join quanta.source_records s on s.owner_id=e.owner_id and s.id=e.evidence_id
+     where e.owner_id=o and s.record_kind='bank_notice' and s.source_key='bank-'||e.transaction_id)<>10 then raise exception 'C restored bank notice changed';end if;
+end $restore_keeps_replacement$;
 rollback;

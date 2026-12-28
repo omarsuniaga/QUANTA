@@ -503,16 +503,24 @@ returns jsonb language plpgsql security invoker set search_path='' as $bills$
 declare pair record; n int:=0;
 begin
  if not exists(select 1 from quanta.owners where id=p_owner_id) then raise exception 'Unknown QUANTA owner';end if;
+ -- Serialize with posting, void/restore and edits before taking the invoice lock.
+ perform pg_advisory_xact_lock(hashtextextended(p_owner_id::text||':auto-bank-reconcile',0));
  perform pg_advisory_xact_lock(hashtextextended(p_owner_id::text||':invoice-reconcile',0));
  for pair in
    with invoices as (
-    select s.id,s.payload->>'provider' provider,s.payload->>'currency' currency,
+    select s.id,s.status prior_status,e.transaction_id old_tx_id,s.payload->>'provider' provider,s.payload->>'currency' currency,
      case when s.payload->>'amount_cents' ~ '^[0-9]{1,15}$' then (s.payload->>'amount_cents')::bigint end amount,
      case when left(s.payload->>'date_received',10) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then left(s.payload->>'date_received',10) end received
-    from quanta.source_records s where owner_id=p_owner_id and source='gmail' and record_kind='provider_invoice' and status='pending'
+    from quanta.source_records s
+    left join quanta.transaction_evidence e on e.owner_id=s.owner_id and e.evidence_id=s.id
+    left join quanta.transactions old_tx on old_tx.owner_id=e.owner_id and old_tx.id=e.transaction_id
+    where s.owner_id=p_owner_id and s.source='gmail' and s.record_kind='provider_invoice'
+      and ((s.status='pending' and e.evidence_id is null)
+        -- Each evidence_id is unique per owner. Only a sole linked void payment is replaceable.
+        or (s.status='linked' and old_tx.status='void'))
     and s.payload->>'status' in ('invoice_only_not_expense','payment_acknowledged_amount_to_reconcile')
    ), candidate as (
-    select i.id invoice_id,t.id tx_id,
+    select i.id invoice_id,t.id tx_id,i.prior_status,i.old_tx_id,
      count(*) over(partition by i.id) per_invoice,count(*) over(partition by t.id) per_tx
     from invoices i join quanta.transactions t
      on t.owner_id=p_owner_id and t.source in ('gmail','manual') and t.status='confirmed' and (t.source='gmail' or exists(select 1 from quanta.transaction_evidence be join quanta.source_records bs on bs.owner_id=be.owner_id and bs.id=be.evidence_id where be.owner_id=t.owner_id and be.transaction_id=t.id and bs.record_kind='bank_notice' and bs.source='gmail' and bs.status='linked')) and t.kind='expense'
@@ -522,14 +530,29 @@ begin
      and (quanta.invoice_provider_matches(i.provider,t.description) or exists(select 1 from quanta.transaction_evidence be join quanta.source_records bs on bs.owner_id=be.owner_id and bs.id=be.evidence_id where be.owner_id=t.owner_id and be.transaction_id=t.id and bs.record_kind='bank_notice' and bs.source='gmail' and bs.status='linked' and quanta.invoice_provider_matches(i.provider,bs.payload->>'merchant')))
     where not exists(select 1 from quanta.transaction_evidence e join quanta.source_records s on s.owner_id=e.owner_id and s.id=e.evidence_id and s.record_kind='provider_invoice' where e.owner_id=p_owner_id and e.transaction_id=t.id)
    )
-   select invoice_id,tx_id from candidate where per_invoice=1 and per_tx=1
+   select invoice_id,tx_id,prior_status,old_tx_id from candidate where per_invoice=1 and per_tx=1
  loop
-   insert into quanta.transaction_evidence(owner_id,transaction_id,evidence_id) values(p_owner_id,pair.tx_id,pair.invoice_id) on conflict(owner_id,evidence_id) do nothing;
-   if exists(select 1 from quanta.transaction_evidence where owner_id=p_owner_id and transaction_id=pair.tx_id and evidence_id=pair.invoice_id) then
+   if pair.prior_status='pending' then
+    insert into quanta.transaction_evidence(owner_id,transaction_id,evidence_id)
+    values(p_owner_id,pair.tx_id,pair.invoice_id) on conflict(owner_id,evidence_id) do nothing;
+    if not found then continue;end if;
     update quanta.source_records set status='linked',decision_reason='invoice_exact_unique_bank_payment'
     where owner_id=p_owner_id and id=pair.invoice_id and status='pending';
-    n:=n+1;
+   else
+    -- Move this invoice evidence only, never the associated bank notices. The
+    -- owner/evidence unique key remains intact; restoring the old movement later
+    -- cannot steal an invoice that is already linked to a confirmed replacement.
+    update quanta.transaction_evidence e set transaction_id=pair.tx_id
+    where e.owner_id=p_owner_id and e.evidence_id=pair.invoice_id and e.transaction_id=pair.old_tx_id
+      and exists(select 1 from quanta.source_records s where s.owner_id=e.owner_id and s.id=e.evidence_id and s.record_kind='provider_invoice' and s.status='linked')
+      and exists(select 1 from quanta.transactions t where t.owner_id=e.owner_id and t.id=e.transaction_id and t.status='void')
+      and exists(select 1 from quanta.transactions t where t.owner_id=e.owner_id and t.id=pair.tx_id and t.status='confirmed');
+    if not found then continue;end if;
+    update quanta.source_records set decision_reason='invoice_exact_unique_bank_payment_after_void'
+    where owner_id=p_owner_id and id=pair.invoice_id and status='linked';
    end if;
+   if not found then raise exception 'Invoice evidence status changed during reconciliation';end if;
+   n:=n+1;
  end loop;
  return jsonb_build_object('invoices_linked',n);
 end $bills$;

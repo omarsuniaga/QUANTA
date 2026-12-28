@@ -91,4 +91,43 @@ describe('Regresiones de corrección y conciliación',()=>{
   await waitFor(()=>expect(save).toHaveBeenCalledOnce());
  });
 
+ it.each(['restore','edit'] as const)('requires comparison before %s would duplicate a confirmed bank movement',async action=>{
+  const save=vi.fn().mockResolvedValue(undefined);
+  const manual=mov('manual-closure','expense',action==='edit'?100000:150000,{status:action==='restore'?'void':'confirmed',bank:'Popular'});
+  const bank=mov('bank-closure','expense',150000,{description:'Comprobante bancario ficticio',source:'gmail',bank:'Popular'});
+  const {rerender}=render(<MovementCorrections movement={manual} revisions={[]} action={action} existing={[manual,bank]} onSave={save} onCancel={()=>{}}/>);
+  if(action==='edit'){
+   expect(screen.queryByText(/Posible coincidencia bancaria/)).not.toBeInTheDocument(); // own ID excluded
+   fireEvent.change(screen.getByLabelText('Importe'),{target:{value:'1500'}});
+  }
+  fireEvent.change(screen.getByLabelText('Motivo'),{target:{value:'Corrección ficticia'}});
+  const label=action==='restore'?'Restaurar':'Editar';
+  expect(screen.getByText(/Posible coincidencia bancaria/)).toBeInTheDocument();
+  expect(screen.getByText(/Comprobante bancario ficticio/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:label}));expect(save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText('Confirmo que es un movimiento distinto'));
+  // A newly loaded bank candidate requires fresh comparison.
+  const second=mov('bank-closure-2','expense',150000,{description:'Otra compra ficticia',source:'gmail',bank:'Popular'});
+  rerender(<MovementCorrections movement={manual} revisions={[]} action={action} existing={[manual,bank,second]} onSave={save} onCancel={()=>{}}/>);
+  expect(screen.getByLabelText('Confirmo que es un movimiento distinto')).not.toBeChecked();
+  fireEvent.click(screen.getByRole('button',{name:label}));expect(save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText('Confirmo que es un movimiento distinto'));
+  fireEvent.click(screen.getByRole('button',{name:label}));await waitFor(()=>expect(save).toHaveBeenCalledOnce());
+ });
+ it.each([['transfer','expense'],['income','refund'],['cash_withdrawal','expense']])('omits incompatible movement types for %s notice; retains matching type',async(kind,wrong)=>{
+  const save=vi.fn().mockResolvedValue(undefined);
+  const expected=kind==='cash_withdrawal'?'withdrawal':kind;
+  const right=mov('right',expected,150000,{description:'Tipo correcto'}), incompatible=mov('wrong',wrong,150000,{description:'Tipo incompatible'});
+  const e={id:'ev-closure',record_kind:'bank_notice',status:'conflict',source_status:'approved',occurred_on:'2026-12-10',merchant:'Aviso ficticio',bank:'Popular',kind,amount_minor:150000,currency:'DOP',review_reason:null,suggested_category:null,can_confirm:false,can_resolve:true};
+  render(<NoticeResolver evidence={e} movements={[incompatible,right]} onSave={save} onCancel={()=>{}}/>);
+  fireEvent.change(screen.getByLabelText('Decisión'),{target:{value:'match_manual'}});
+  expect(screen.queryByRole('option',{name:/Tipo incompatible/})).not.toBeInTheDocument();
+  expect(screen.getByText('El tipo no coincide. Si ya lo anotaste, rechaza el aviso.')).toBeInTheDocument();
+  expect(screen.getByRole('option',{name:/Tipo correcto/})).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Comparar con movimiento'),{target:{value:right.id}});
+  fireEvent.change(screen.getByLabelText('Motivo'),{target:{value:'Coincidencia ficticia'}});
+  fireEvent.click(screen.getByRole('button',{name:'Guardar decisión'}));
+  await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({p_movement_id:right.id})));
+ });
+
 });
