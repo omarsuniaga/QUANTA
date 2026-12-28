@@ -61,3 +61,11 @@ describe('Regresión: ventanas al cambio de mes',()=>{
   expect(pendingCommitments([recent],[],'2027-01-05')).toHaveLength(0);
  });
 });
+
+it('preserves an explicit overdue invoice and separate forecast without duplicate pending keys',()=>{
+ const r:RecurringCommitment={id:'invoice',owner_id:'fiction',service_key:'invoice:test',name:'Ficticio',direction:'expense',currency:'DOP',amount_minor:10000,frequency:'monthly',day_start:31,day_end:31,latest_due_on:'2026-12-31',source_type:'invoice',date_basis:'estimated_from_invoice_history',observed_months:2,active:true,next_on:'2027-01-31',next_window_end:'2027-01-31',pending_window_start:'2026-12-31',pending_window_end:'2026-12-31'};
+ expect(pendingCommitments([r],[],'2027-01-15')).toMatchObject([{key:'invoice:2026-12-31',state:'to_check'}]);
+ expect(pendingCommitments([r],[],'2027-01-16')).toEqual([]);
+ expect(commitmentsForMonth([r],'2027-01',[],'2027-01-15')).toMatchObject([{start:'2027-01-31',state:'expected'}]);
+ expect(pendingCommitments([{...r,next_on:'2026-12-31',next_window_end:'2026-12-31'}],[],'2027-01-15')).toHaveLength(1);
+});

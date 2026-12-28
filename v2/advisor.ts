@@ -1,9 +1,9 @@
-import {type Snapshot,type Currency,validMinor,totalsByCurrency,budgetUsed,parseMinor} from './model';
+import {type Snapshot,type Currency,validMinor,totalsByCurrency,budgetUsed,parseMinor,isOutflow,signedOutflow} from './model';
 export type CategorySpend={category:string;currency:Currency;amountMinor:number;sharePercent:number};
 export function categorySpend(data:Snapshot,month:string):CategorySpend[]{
- const rows=data.current.filter(r=>r.occurred_on.startsWith(month)&&['expense','withdrawal'].includes(r.kind));const totals=totalsByCurrency(rows);const m=new Map<string,CategorySpend>();
- for(const row of rows){const category=row.kind==='withdrawal'?'Efectivo retirado':row.category||'Por clasificar';const key=JSON.stringify([row.currency,category]);const group=m.get(key)??{category,currency:row.currency,amountMinor:0,sharePercent:0};group.amountMinor+=validMinor(row.amount_minor);m.set(key,group);}
- return Array.from(m.values()).map(g=>({...g,sharePercent:totals[g.currency]?.outflow?Math.round(g.amountMinor*1000/totals[g.currency].outflow)/10:0})).sort((a,b)=>a.currency.localeCompare(b.currency)||b.amountMinor-a.amountMinor);
+ const rows=data.current.filter(r=>r.occurred_on.startsWith(month)&&isOutflow(r.kind)&&r.status!=='void');const totals=totalsByCurrency(rows);const m=new Map<string,CategorySpend>();
+ for(const row of rows){const category=row.kind==='withdrawal'?'Efectivo retirado':row.category||'Por clasificar';const key=JSON.stringify([row.currency,category]);const group=m.get(key)??{category,currency:row.currency,amountMinor:0,sharePercent:0};group.amountMinor+=signedOutflow(row);m.set(key,group);}
+ return Array.from(m.values()).map(g=>({...g,sharePercent:(totals[g.currency]?.outflow??0)>0?Math.round(g.amountMinor*1000/totals[g.currency].outflow)/10:0})).sort((a,b)=>a.currency.localeCompare(b.currency)||b.amountMinor-a.amountMinor);
 }
 export function savingScenario(amountMinor:number,percent:number):number{if(!Number.isInteger(percent)||percent<0||percent>100)throw new Error('Porcentaje inválido');return Number(BigInt(validMinor(amountMinor))*BigInt(percent)/100n);}
 export function convertDopToUsdMinor(amountMinor:number,rate:string):number{if(/,\d{3}/.test(rate))throw new Error('Escribe la tasa sin separador de miles.');const rateMinor=parseMinor(rate);if(rateMinor<=0)throw new Error('La tasa debe ser positiva.');return Number(BigInt(validMinor(amountMinor))*100n/BigInt(rateMinor));}

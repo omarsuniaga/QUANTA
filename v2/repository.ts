@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import type { AdvisorConfig, AdvisorPrompt, AdvisorProvider, AdvisorUsage, CurrentAccount, CurrentBudget, CurrentGoal, Evidence, HistoricalAccount, HistoricalBudget, HistoricalGoal, LearnedRule, InvoiceObligation, RecurringCommitment, Movement, Snapshot } from './model';
+import type { AdvisorConfig, AdvisorPrompt, AdvisorProvider, AdvisorUsage, CurrentAccount, CurrentBudget, CurrentGoal, Evidence, HistoricalAccount, HistoricalBudget, HistoricalGoal, LearnedRule, InvoiceObligation, RecurringCommitment, Movement, Snapshot, TransactionRevision, GoalHistory } from './model';
 import { AccessDeniedError, SessionRenewalError, validMinor } from './model';
 import {quantaSessionStorage} from './session-preferences';
 
@@ -73,11 +73,11 @@ export async function loadSnapshot(client: QuantaClient, previous?: Snapshot): P
   }
   const exact = <T extends { amount_minor: number }>(rows: T[]) => rows.map(x => ({ ...x, amount_minor: validMinor(x.amount_minor) }));
 
-  const [current, history, inbox, accounts, budgets, goals, currentAccounts, currentBudgets, currentGoals, rules, invoices, recurring, advisorPrompts, advisorConfigs, advisorUsage] = await Promise.all([
+  const [current, history, inbox, accounts, budgets, goals, currentAccounts, currentBudgets, currentGoals, rules, invoices, recurring, advisorPrompts, advisorConfigs, advisorUsage, voided, revisions, goalHistory] = await Promise.all([
     all<Movement>(client, 'current_movements', 'occurred_on').then(exact).catch(error=>{if(previous?.ownerId && previous.ownerId!==ownerId) throw new AccessDeniedError('Cambió el propietario. Vuelve a cargar los datos.'); throw error;}),
     optional('historial anterior', known?.history, () => all<Movement>(client, 'history_transactions', 'occurred_on').then(exact)),
     optional('avisos por conciliar', known?.inbox, async () => (await all<Evidence>(client, 'bank_inbox', 'occurred_on'))
-      .map(x => ({ ...x, amount_minor: x.amount_minor === null ? null : validMinor(x.amount_minor) }))),
+      .map(x => ({ ...x, amount_minor: x.amount_minor === null ? null : validMinor(x.amount_minor),extra_fee_minor:x.extra_fee_minor==null?null:validMinor(x.extra_fee_minor) }))),
     optional('cuentas históricas', known?.accounts, () => all<HistoricalAccount>(client, 'history_accounts', 'id')),
     optional('presupuestos históricos', known?.budgets, () => all<HistoricalBudget>(client, 'history_budgets', 'id')),
     optional('metas históricas', known?.goals, () => all<HistoricalGoal>(client, 'history_goals', 'id')),
@@ -93,12 +93,15 @@ export async function loadSnapshot(client: QuantaClient, previous?: Snapshot): P
       if (result.error) throw result.error;
       return (result.data ?? []) as AdvisorConfig[];
     }),
-    optional('uso del Coach',known?.advisorUsage,async()=>{const result=await client.from('quanta_advisor_usage').select('*').order('day',{ascending:false}).limit(400);if(result.error||!result.data)throw new Error('Monitor no disponible');return result.data as AdvisorUsage[];})
+    optional('uso del Coach',known?.advisorUsage,async()=>{const result=await client.from('quanta_advisor_usage').select('*').order('day',{ascending:false}).limit(400);if(result.error||!result.data)throw new Error('Monitor no disponible');return result.data as AdvisorUsage[];}),
+    optional('movimientos anulados',known?.voided,()=>all<Movement>(client,'void_movements','occurred_on').then(exact)),
+    optional('revisiones de movimientos',known?.revisions,()=>all<TransactionRevision>(client,'transaction_revisions','created_at')),
+    optional('historial de metas',known?.goalHistory,()=>all<GoalHistory>(client,'goal_history','created_at'))
   ]);
   return {
     ownerId, unavailable, current, history, inbox, accounts, budgets, goals,
     currentAccounts, currentBudgets, currentGoals, rules, invoices, recurring, advisorPrompts, advisorConfigs,
-    advisorUsage
+    advisorUsage,voided,revisions,goalHistory
   };
 }
 export async function confirmBankNotice(client: QuantaClient, evidenceId: string): Promise<string> {
@@ -145,4 +148,17 @@ export async function saveRecurring(client:QuantaClient,ownerId:string,record:Re
  const result=id?await table.update(record).eq('owner_id',ownerId).eq('id',id).select('id').single():await table.insert({...record,owner_id:ownerId,service_key:'manual:'+crypto.randomUUID(),source_type:'manual',date_basis:'manual_window',frequency:'monthly'}).select('id').single();
  if(result.error||!result.data?.id)throw new Error('No se guardó el compromiso recurrente.');
  return result.data.id;
+}
+
+export type CorrectionPayload={p_id:string;p_revision:number;p_reason:string};
+export type EditMovementPayload=CorrectionPayload&{p_kind:string;p_date:string;p_amount_minor:number;p_currency:string;p_description:string;p_category:string|null};
+export async function applyMovementCorrection(client:QuantaClient,action:'edit'|'void'|'restore',payload:CorrectionPayload|EditMovementPayload){
+ const fn=action==='edit'?'quanta_edit_manual_movement':action==='void'?'quanta_void_movement':'quanta_restore_movement';
+ const {error}=await client.rpc(fn,payload);
+ if(error)throw new Error('No se guardó la corrección. Puede haber otra revisión o datos inválidos. Actualiza y revisa antes de reintentar.');
+}
+export type NoticeResolution={p_evidence_id:string;p_action:string;p_movement_id:string|null;p_reason:string};
+export async function resolveNotice(client:QuantaClient,payload:NoticeResolution){
+ const {error}=await client.rpc('quanta_resolve_notice',payload);
+ if(error)throw new Error('No se pudo resolver el aviso. Actualiza y comprueba que la evidencia sigue disponible y coincide.');
 }
