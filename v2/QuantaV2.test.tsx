@@ -173,6 +173,28 @@ describe('QUANTA v2 authenticated interface',()=>{
     fireEvent.click(screen.getByRole('button',{name:'Volver a entrar'}));
     await waitFor(()=>expect(mocks.signOut).toHaveBeenCalledWith({scope:'local'}));
   });
+  it.each([true,false])('shows immediate sign-out progress and prevents repeated requests (existing data: %s)',async hasData=>{
+    let complete!:(result:{error:Error|null})=>void;
+    mocks.signOut.mockImplementationOnce(()=>new Promise(resolve=>{complete=resolve}));
+    const fail=new SessionRenewalError('No se pudo renovar tu sesión. Reintenta o vuelve a entrar.');
+    if(!hasData)mocks.load.mockRejectedValueOnce(fail);
+    render(<QuantaV2/>);
+    if(hasData){
+      await screen.findByText('Tu dinero de un vistazo');
+      mocks.load.mockRejectedValueOnce(fail);
+      fireEvent.click(screen.getByRole('button',{name:'Actualizar datos'}));
+    }
+    const button=await screen.findByRole('button',{name:'Volver a entrar'});
+    fireEvent.click(button);
+    const pending=screen.getByRole('button',{name:'Cerrando sesión…'});
+    expect(pending).toBeDisabled();
+    expect(screen.getByRole('button',{name:'Reintentar'})).toBeDisabled();
+    fireEvent.click(pending);
+    expect(mocks.signOut).toHaveBeenCalledTimes(1);
+    await act(async()=>complete({error:new Error('offline')}));
+    expect(screen.getByRole('button',{name:'Volver a entrar'})).toBeEnabled();
+    expect(screen.getByText('No se pudo cerrar la sesión. Reintenta cuando haya conexión.')).toBeVisible();
+  });
   it('does not unlock export or remove the stale warning during a delayed retry',async()=>{
     render(<QuantaV2/>);await screen.findByText('Tu dinero de un vistazo');
     fireEvent.click(screen.getByRole('button',{name:'Abrir menú'}));

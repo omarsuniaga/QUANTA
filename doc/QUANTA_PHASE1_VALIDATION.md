@@ -66,3 +66,14 @@ Commit revisado por Claude: `1ae803601c9ca3418b6f0601133a68b806274a66`. Este cam
 **Pendientes no bloqueantes:** 7 (formulario interno al cambiar de propietario), 9 (deshacer marca local), 10 (textos de archivado y pegar importe con símbolo), 11 (mejorar el script de navegador con reloj RD, recorridos de error y listas desplegadas; espacio sobrante corregido). El 8 (duplicación de una ventana ya terminada en «Próximos compromisos») se corrigió al filtrar estas ventanas durante el arreglo 1. Sigue pendiente la limitación del SQL de recurrencias detectadas: si la rutina elimina su fecha, el frontend no puede inferir el fin histórico; se documenta para fase 2. No se alteró SQL ni la rutina.
 
 **Reversión:** revertir únicamente este commit para regresar al estado auditado anterior, o el PR completo si no se integra. Sin cambios de datos, permisos, coste, base, despliegue ni dependencias. Auditoría independiente de Claude y autorización explícita de Omar antes de integrar/publicar.
+
+## Revisión 2 · observaciones A y B (PR separado)
+
+Base de trabajo: commit auditado `96a8d78`. Claude confirmó 78/78 comprobaciones Chromium/axe en esa base; no se extrapola ese resultado a este cambio.
+
+- A: `Dialog` devuelve el foco al botón o al encabezado estable con `preventScroll: true`. La prueba comprueba las dos rutas y el foco real de DOM, incluyendo un botón eliminado. No cambia la navegación ni el scroll explícito por vista.
+- B: «Volver a entrar» muestra «Cerrando sesión…» inmediatamente y se deshabilita durante la operación, tanto con datos previos como sin ellos. Una guarda síncrona evita solicitudes duplicadas; si falla, muestra el error y vuelve a habilitar el botón. También se bloquea el reintento de carga mientras se cierra la sesión.
+- Sin SQL, cambios de permisos, dependencias, llamadas a servicios reales ni publicación. Reversión: revertir exclusivamente el commit de este PR; no cambia datos.
+- Pendientes: comprobar desplazamiento real en Safari/iPhone y ejecutar Chromium/axe en el nuevo SHA. Los hallazgos bajos 7, 9, 10 y 11 quedan fuera.
+
+Evidencia reproducible: las tres pruebas nuevas (A y B con/sin datos previos) fallan en `96a8d78` sin los ajustes y pasan con ellos. `vitest run v2/ --reporter=dot --testTimeout=15000`: 99/99, 14 archivos (primer intento con límite de 5 s: 98/99 por timeout en prueba preexistente de secciones no disponibles). TypeScript: 187 diagnósticos del legado, ninguno en v2. Compilación Vite/PWA con clave y URL ficticias: correcta, 34 entradas precache. `git diff --check`: limpio.
