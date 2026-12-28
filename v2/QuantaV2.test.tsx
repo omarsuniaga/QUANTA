@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import QuantaV2 from './QuantaV2';
-import { EMPTY_SNAPSHOT, money, monthInSantoDomingo } from './model';
+import { AccessDeniedError, EMPTY_SNAPSHOT, money, monthInSantoDomingo, todayInSantoDomingo } from './model';
 const mocks=vi.hoisted(()=>({
   getSession:vi.fn(), signInWithPassword:vi.fn(), signOut:vi.fn(),
   onAuthStateChange:vi.fn(), load:vi.fn(), confirm:vi.fn(), save:vi.fn(), manual:vi.fn(),learn:vi.fn(),toggle:vi.fn()
@@ -88,4 +88,55 @@ describe('QUANTA v2 authenticated interface',()=>{
     expect(within(screen.getByRole('dialog')).getByLabelText('Tipo')).toHaveValue('income');
   });
   it('fails closed if authenticated account has no authorized owner',async()=>{mocks.load.mockRejectedValue(new Error('Esta cuenta no tiene acceso autorizado a QUANTA.'));render(<QuantaV2/>);expect(await screen.findByRole('alert')).toHaveTextContent('no tiene acceso autorizado');expect(screen.queryByText('Histórico ficticio')).not.toBeInTheDocument();});
+
+  it('preserves movements on a partial failure, distinguishes missing goals, and disables exports',async()=>{
+    const current=[{id:'partial',occurred_on:monthInSantoDomingo()+'-01',kind:'income',currency:'DOP',amount_minor:123456,description:'Ingreso conservado'}];
+    mocks.load.mockResolvedValue({...fixture,current,unavailable:['plantillas del Coach','metas']});
+    render(<QuantaV2/>);
+    expect(await screen.findByText('Ingreso conservado')).toBeVisible();
+    expect(screen.getByText(/No se pudo cargar: plantillas del Coach, metas/)).toBeVisible();
+    expect(screen.getByText('Metas no disponibles en esta carga.')).toBeVisible();
+    expect(screen.queryByText('Define cuánto quieres ahorrar y sigue tu progreso.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Abrir menú'}));
+    fireEvent.click(within(screen.getByLabelText('Menú y ajustes')).getByRole('button',{name:'Configuración'}));
+    fireEvent.click(screen.getByRole('button',{name:'Datos'}));
+    expect(screen.getByText(/No se puede exportar ahora/)).toBeVisible();
+    expect(screen.queryByRole('button',{name:'JSON'})).not.toBeInTheDocument();
+  });
+  it('retains last successful data on network failure but clears it on revoked access',async()=>{
+    const current=[{id:'old-income',occurred_on:monthInSantoDomingo()+'-01',kind:'income',currency:'DOP',amount_minor:123456,description:'Importe privado ficticio'}];
+    mocks.load.mockResolvedValue({...fixture,current});
+    render(<QuantaV2/>);
+    expect(await screen.findByText('Importe privado ficticio')).toBeVisible();
+    mocks.load.mockRejectedValueOnce(new Error('Sin conexión'));
+    fireEvent.click(screen.getByRole('button',{name:'Actualizar datos'}));
+    expect(await screen.findByText(/Mostramos los últimos datos cargados/)).toBeVisible();
+    expect(screen.getByText('Importe privado ficticio')).toBeVisible();
+    expect(screen.getByText(/Sin conexión · datos de/)).toBeVisible();
+    mocks.load.mockRejectedValueOnce(new AccessDeniedError('Esta cuenta no tiene acceso autorizado a QUANTA.'));
+    fireEvent.click(screen.getByRole('button',{name:'Reintentar'}));
+    expect(await screen.findByText(/no tiene acceso autorizado/)).toBeVisible();
+    expect(screen.queryByText('Importe privado ficticio')).not.toBeInTheDocument();
+    expect(screen.queryByText(money(123456,'DOP'))).not.toBeInTheDocument();
+  });
+  it('shows overdue commitments on expenses, lets them be checked without booking payment, and forecasts future months',async()=>{
+    localStorage.removeItem('quanta-checked-commitments:synthetic-user');
+    vi.setSystemTime(new Date('2026-12-28T12:00:00Z'));
+    const today=todayInSantoDomingo(),month=today.slice(0,7);
+    const recurring=[{id:'overdue',owner_id:'synthetic-owner',service_key:'manual:overdue',name:'Compromiso ficticio',direction:'expense',currency:'DOP',amount_minor:10000,frequency:'monthly',day_start:1,day_end:1,latest_due_on:null,next_on:null,next_window_end:null,date_basis:'manual_window',source_type:'manual',observed_months:0,active:true}];
+    mocks.load.mockResolvedValue({...fixture,recurring});
+    render(<QuantaV2/>);await screen.findByText('Tu dinero de un vistazo');
+    fireEvent.click(within(screen.getByLabelText('Navegación principal')).getByRole('button',{name:'Gastos'}));
+    const active=()=>within(document.querySelector('[data-active-view=true]') as HTMLElement);
+    expect(active().getByText('Pago por comprobar')).toBeVisible();
+    expect(active().getByText('Sin previsiones')).toBeVisible();
+    fireEvent.click(active().getByRole('button',{name:'Ya lo comprobé: Compromiso ficticio'}));
+    expect(active().queryByText('Pago por comprobar')).not.toBeInTheDocument();
+    expect(mocks.manual).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem('quanta-checked-commitments:synthetic-user')!)).toEqual(['overdue:'+month+'-01']);
+    fireEvent.click(active().getByRole('button',{name:'Mes siguiente'}));
+    expect(active().getByText('Compromiso ficticio')).toBeVisible();
+    expect(active().queryByText('Pago por comprobar')).not.toBeInTheDocument();
+    vi.useRealTimers();
+  });
 });

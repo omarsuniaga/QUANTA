@@ -29,3 +29,7 @@ describe('advisor exact and privacy-scoped',()=>{
   const d=context.facts[0];expect(d.change_outflow_percent).toBe(100);expect(d.previous_comparable.outflow).toBe(10000);expect(d.illustrative_plan_targets_from_reported_income[0]).toMatchObject({plan:'80/20',saving_minor:20000,general_spending_minor:80001});expect(context.period_partial).toBe(true);expect(d.weekly_confirmed[0].confirmed.income).toBe(100001);expect(d.weekly_confirmed[1].confirmed.outflow).toBe(20000);
  });
 });
+it('rejects ambiguous thousands separators in exchange rates',()=>{
+ expect(()=>convertDopToUsdMinor(595000,'59,500')).toThrow();
+ expect(convertDopToUsdMinor(595000,'59,50')).toBe(10000);
+});
