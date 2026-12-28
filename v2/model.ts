@@ -35,10 +35,14 @@ export type AdvisorConfig={provider:AdvisorProvider;model:string|null;configured
 export type AdvisorPrompt={id:string;template_key:'overview'|'budget'|'savings'|'trends';version:number;title:string;body:string;origin:string;created_at:string;active:boolean};
 export type RecurringCommitment={owner_id:string;id:string;service_key:string;name:string;direction:'income'|'expense';currency:Currency;amount_minor:number|null;frequency:string;day_start:number|null;day_end:number|null;latest_due_on:string|null;next_on:string|null;next_window_end:string|null;date_basis:string;source_type:'manual'|'invoice'|'bank';observed_months:number;active:boolean};
 export type Snapshot = {
+  /** Labels of secondary sections that could not be read in the last load. */
+  unavailable?: string[];
   ownerId: string; advisorUsage?:AdvisorUsage[]; recurring:RecurringCommitment[]; rules:LearnedRule[]; invoices:InvoiceObligation[]; advisorPrompts:AdvisorPrompt[]; advisorConfigs:AdvisorConfig[]; currentAccounts: CurrentAccount[]; currentBudgets: CurrentBudget[]; currentGoals: CurrentGoal[];
   current: Movement[]; history: Movement[]; inbox: Evidence[];
   accounts: HistoricalAccount[]; budgets: HistoricalBudget[]; goals: HistoricalGoal[];
 };
+/** The signed-in account is not linked to a QUANTA owner: no previously loaded data may stay on screen. */
+export class AccessDeniedError extends Error {}
 export const EMPTY_SNAPSHOT: Snapshot = {
   ownerId:'',advisorUsage:[],recurring:[],rules:[],invoices:[],advisorPrompts:[],advisorConfigs:[], currentAccounts:[], currentBudgets:[], currentGoals:[], current: [], history: [], inbox: [], accounts: [], budgets: [], goals: []
 };
@@ -91,7 +95,9 @@ export function labelStatus(status: string): string {
 }
 
 export function parseMinor(input:string,allowNegative=false):number {
- const value=input.trim().replace(',','.');
+ // "1,500.00" and "1,500" use thousands separators, as amounts are displayed; "0,05" is a decimal comma.
+ const trimmed=input.trim();
+ const value=/^-?[1-9]\d{0,2}(,\d{3})+(\.\d{1,2})?$/.test(trimmed)?trimmed.replace(/,/g,''):trimmed.replace(',','.');
  if(!/^-?\d+(\.\d{1,2})?$/.test(value)||(!allowNegative&&value.startsWith('-')))throw new Error('Introduce un importe válido, con un máximo de dos decimales.');
  const [whole,fraction='']=value.replace('-','').split('.');
  const minor=Number(whole)*100+Number(fraction.padEnd(2,'0'));

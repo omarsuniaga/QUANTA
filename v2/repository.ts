@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import type { AdvisorConfig, AdvisorPrompt, AdvisorProvider, AdvisorUsage, CurrentAccount, CurrentBudget, CurrentGoal, Evidence, HistoricalAccount, HistoricalBudget, HistoricalGoal, LearnedRule, InvoiceObligation, RecurringCommitment, Movement, Snapshot } from './model';
-import { validMinor } from './model';
+import { AccessDeniedError, validMinor } from './model';
 import {quantaSessionStorage} from './session-preferences';
 
 const env = (import.meta as ImportMeta & { env: Record<string, string | undefined> }).env;
@@ -34,22 +34,49 @@ async function all<T>(client: QuantaClient, name: string, order: string): Promis
   }
   throw new Error('El volumen supera el límite de carga; reduce el período.');
 }
-export async function loadSnapshot(client: QuantaClient): Promise<Snapshot> {
+/**
+ * Confirmed movements are essential: without them the load fails. Any other section that
+ * fails keeps its previous value (or stays empty) and is reported in `unavailable`.
+ */
+export async function loadSnapshot(client: QuantaClient, previous?: Snapshot): Promise<Snapshot> {
   const { data, error } = await client.from('quanta_profile').select('owner_id').maybeSingle();
-  if (error || !data?.owner_id) throw new Error('Esta cuenta no tiene acceso autorizado a QUANTA.');
-  const [current, history, inbox, accounts, budgets, goals, currentAccounts, currentBudgets, currentGoals, rules, invoices, advisorPrompts, advisorConfigResult, recurring, usageResult] = await Promise.all([
-    all<Movement>(client,'current_movements','occurred_on'), all<Movement>(client,'history_transactions','occurred_on'),
-    all<Evidence>(client,'bank_inbox','occurred_on'), all<HistoricalAccount>(client,'history_accounts','id'),
-    all<HistoricalBudget>(client,'history_budgets','id'), all<HistoricalGoal>(client,'history_goals','id'),
-    all<CurrentAccount>(client,'current_accounts','id'),all<CurrentBudget>(client,'current_budgets','id'),all<CurrentGoal>(client,'current_goals','id'),all<LearnedRule>(client,'reconciliation_rules','updated_at'),all<InvoiceObligation>(client,'invoice_obligations','received_on'),all<AdvisorPrompt>(client,'advisor_prompts','version'),client.from('quanta_advisor_config').select('*').order('provider'),all<RecurringCommitment>(client,'recurring_schedule','next_on'),client.from('quanta_advisor_usage').select('*').order('day',{ascending:false}).limit(400)
+  if (error) throw new Error('No se pudo conectar a QUANTA.');
+  if (!data?.owner_id) throw new AccessDeniedError('Esta cuenta no tiene acceso autorizado a QUANTA.');
+  const ownerId: string = data.owner_id;
+  const known = previous?.ownerId === ownerId ? previous : undefined;
+  const unavailable: string[] = [];
+  async function optional<T>(label: string, last: T[] | undefined, load: () => Promise<T[]>): Promise<T[]> {
+    try { return await load(); }
+    catch { unavailable.push(label); return last ?? []; }
+  }
+  const exact = <T extends { amount_minor: number }>(rows: T[]) => rows.map(x => ({ ...x, amount_minor: validMinor(x.amount_minor) }));
+
+  const [current, history, inbox, accounts, budgets, goals, currentAccounts, currentBudgets, currentGoals, rules, invoices, recurring, advisorPrompts, advisorConfigs, usageResult] = await Promise.all([
+    all<Movement>(client, 'current_movements', 'occurred_on').then(exact),
+    optional('historial anterior', known?.history, () => all<Movement>(client, 'history_transactions', 'occurred_on').then(exact)),
+    optional('avisos por conciliar', known?.inbox, async () => (await all<Evidence>(client, 'bank_inbox', 'occurred_on'))
+      .map(x => ({ ...x, amount_minor: x.amount_minor === null ? null : validMinor(x.amount_minor) }))),
+    optional('cuentas históricas', known?.accounts, () => all<HistoricalAccount>(client, 'history_accounts', 'id')),
+    optional('presupuestos históricos', known?.budgets, () => all<HistoricalBudget>(client, 'history_budgets', 'id')),
+    optional('metas históricas', known?.goals, () => all<HistoricalGoal>(client, 'history_goals', 'id')),
+    optional('cuentas', known?.currentAccounts, () => all<CurrentAccount>(client, 'current_accounts', 'id')),
+    optional('presupuestos', known?.currentBudgets, () => all<CurrentBudget>(client, 'current_budgets', 'id')),
+    optional('metas', known?.currentGoals, () => all<CurrentGoal>(client, 'current_goals', 'id')),
+    optional('reglas aprendidas', known?.rules, () => all<LearnedRule>(client, 'reconciliation_rules', 'updated_at')),
+    optional('facturas', known?.invoices, () => all<InvoiceObligation>(client, 'invoice_obligations', 'received_on')),
+    optional('compromisos recurrentes', known?.recurring, () => all<RecurringCommitment>(client, 'recurring_schedule', 'next_on')),
+    optional('plantillas del Coach', known?.advisorPrompts, () => all<AdvisorPrompt>(client, 'advisor_prompts', 'version')),
+    optional('configuración del Coach', known?.advisorConfigs, async () => {
+      const result = await client.from('quanta_advisor_config').select('*').order('provider');
+      if (result.error) throw result.error;
+      return (result.data ?? []) as AdvisorConfig[];
+    }),
+    client.from('quanta_advisor_usage').select('*').order('day', { ascending: false }).limit(400)
   ]);
-  if(advisorConfigResult.error)throw new Error('No se pudo consultar la configuración del asesor.');
   return {
-    ownerId:data.owner_id,advisorUsage:usageResult.error?undefined:(usageResult.data??[]) as AdvisorUsage[],currentAccounts,currentBudgets,currentGoals,rules,invoices,recurring,advisorPrompts,advisorConfigs:(advisorConfigResult.data??[]) as AdvisorConfig[],
-    current: current.map(x => ({ ...x, amount_minor: validMinor(x.amount_minor) })),
-    history: history.map(x => ({ ...x, amount_minor: validMinor(x.amount_minor) })),
-    inbox: inbox.map(x => ({ ...x, amount_minor: x.amount_minor === null ? null : validMinor(x.amount_minor) })),
-    accounts, budgets, goals
+    ownerId, unavailable, current, history, inbox, accounts, budgets, goals,
+    currentAccounts, currentBudgets, currentGoals, rules, invoices, recurring, advisorPrompts, advisorConfigs,
+    advisorUsage: usageResult.error ? undefined : (usageResult.data ?? []) as AdvisorUsage[]
   };
 }
 export async function confirmBankNotice(client: QuantaClient, evidenceId: string): Promise<string> {
