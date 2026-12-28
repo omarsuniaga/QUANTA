@@ -159,3 +159,28 @@ body:has(.qv2-shell[data-theme=light]){background:#f4f8f7}
 .qv2-shell[data-theme=light] .qv2-cat-icon{--cat:#536977}.qv2-shell[data-theme=light] .cat-health{--cat:#a5234b}.qv2-shell[data-theme=light] .cat-electricity,.qv2-shell[data-theme=light] .cat-cash,.qv2-shell[data-theme=light] .cat-expense{--cat:#895200}.qv2-shell[data-theme=light] .cat-entertainment,.qv2-shell[data-theme=light] .cat-tech,.qv2-shell[data-theme=light] .cat-transfer,.qv2-shell[data-theme=light] .cat-music{--cat:#6842aa}.qv2-shell[data-theme=light] .cat-food,.qv2-shell[data-theme=light] .cat-groceries{--cat:#a64b16}.qv2-shell[data-theme=light] .cat-housing,.qv2-shell[data-theme=light] .cat-income,.qv2-shell[data-theme=light] .cat-salary,.qv2-shell[data-theme=light] .cat-investment{--cat:#10694f}.qv2-shell[data-theme=light] .cat-shopping,.qv2-shell[data-theme=light] .cat-gift{--cat:#96357c}.qv2-shell[data-theme=light] .cat-transport,.qv2-shell[data-theme=light] .cat-phone,.qv2-shell[data-theme=light] .cat-education{--cat:#1d619c}
 .qv2-cat-title{display:flex;align-items:center;gap:10px}
 @media(max-width:360px){.qv2-cat-icon{width:32px;height:32px;flex-basis:32px;border-radius:9px}.qv2-cat-icon svg{width:17px;height:17px}}
+/* Distinct financial summaries, matched to the meaning rather than decoration. */
+.qv2-month-picker{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--panel);border:1px solid var(--border);border-radius:13px;margin-bottom:14px;padding:6px 9px}
+.qv2-month-picker strong{text-transform:capitalize;font-size:15px}
+.qv2-summary-card{--tone:#72dfbc;background:linear-gradient(145deg,color-mix(in srgb,var(--tone) 19%,var(--panel)),var(--panel) 80%);border:1px solid color-mix(in srgb,var(--tone) 40%,var(--border));border-radius:17px;padding:20px;margin:0 0 16px;min-width:0}
+.qv2-summary-card.income{--tone:#67dfb5}.qv2-summary-card.expense{--tone:#ff9f82}.qv2-summary-card.budget{--tone:#c4a6ff}.qv2-summary-card.accounts{--tone:#89c6f2}
+.qv2-shell[data-theme=light] .qv2-summary-card.income{--tone:#188664}.qv2-shell[data-theme=light] .qv2-summary-card.expense{--tone:#b84b31}.qv2-shell[data-theme=light] .qv2-summary-card.budget{--tone:#7549b6}.qv2-shell[data-theme=light] .qv2-summary-card.accounts{--tone:#226ca6}
+.qv2-summary-label{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;font-weight:750}
+.qv2-summary-big{font-size:clamp(23px,5vw,35px);line-height:1.22;letter-spacing:-.035em;font-weight:800;margin:8px 0 12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.qv2-summary-card progress{width:100%;accent-color:var(--tone)}
+.qv2-summary-card .qv2-note{margin-top:8px!important}
+.qv2-settings-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:5px;border:1px solid var(--border);background:var(--panel);border-radius:13px;margin-bottom:16px}
+.qv2-settings-tabs button{min-width:0;min-height:44px;border:0;border-radius:9px;background:transparent;color:var(--muted);font-size:13px;font-weight:700}
+.qv2-settings-tabs button[aria-pressed=true]{background:var(--button);color:var(--text)}
+.qv2-export-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px;margin-top:16px}
+.qv2-export-grid article>svg{color:var(--accent)}
+.qv2-export-grid h3{font-size:16px;color:var(--text)}
+.qv2-export-grid .qv2-small{margin-top:12px;min-height:40px;width:100%}
+.qv2-history-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+.qv2-notification-button{position:relative}
+.qv2-notification-button small{position:absolute;top:-5px;right:-4px;font-size:10px;min-width:18px;height:18px;border-radius:12px;display:grid;place-items:center;background:#ba3450;color:#fff;font-weight:700}
+.qv2-notification-row{display:flex;align-items:center;gap:12px;width:100%;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:12px;text-align:left;margin:9px 0}
+.qv2-unread-dot{width:8px;height:8px;background:var(--accent);border-radius:50%;flex:none}
+.notice-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+.notice-tabs button{display:flex;align-items:center;justify-content:center;gap:5px}
+@media(max-width:360px){.qv2-header-actions{gap:4px}.qv2-top .qv2-logo{width:31px;height:31px}.qv2-header-actions .qv2-icon{min-width:40px;min-height:40px;padding:7px}}

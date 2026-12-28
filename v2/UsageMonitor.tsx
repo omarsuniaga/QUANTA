@@ -1,0 +1,7 @@
+import React from 'react';
+import {type Snapshot,todayInSantoDomingo} from './model';
+import {PROVIDER_LABELS,PROVIDERS} from './AdvisorSettings';
+export default function UsageMonitor({data}:{data:Snapshot}){
+ const rows=data.advisorUsage,day=todayInSantoDomingo(),month=day.slice(0,7);
+ return <section className="qv2-panel"><p className="qv2-eyebrow">CONTROL DE CONSUMO</p><h2>Monitor de API</h2><p className="qv2-note">Las consultas externas requieren autorización. Los intentos se contabilizan; las tarifas reales dependen del proveedor y no están medidas aquí.</p>{rows===undefined?<p className="qv2-notice">Monitor pendiente de conexión. Sin cifras verificadas.</p>:<><div className="qv2-summary-card accounts"><div className="qv2-summary-label">Intentos registrados hoy</div><div className="qv2-summary-big">{rows.filter(r=>r.day===day).reduce((x,r)=>x+r.attempts,0)} / 3</div><p className="qv2-note">Límite interno de QUANTA, no garantía de cuota gratuita del proveedor.</p></div>{PROVIDERS.map(p=>{const selected=rows.filter(r=>r.provider===p&&r.day.startsWith(month)),cfg=data.advisorConfigs.find(c=>c.provider===p);return <div className="qv2-row" key={p}><div className="qv2-row-info"><strong>{PROVIDER_LABELS[p]}</strong><span>{cfg?.model??'Modelo no configurado'} · {cfg?.enabled?'Habilitado':'Desactivado'}</span><span>{selected.map(r=>r.status).length?Array.from(new Set(selected.map(r=>r.status))).join(', '):'Sin consultas registradas'}</span></div><strong>{selected.reduce((s,r)=>s+r.attempts,0)} este mes</strong></div>})}</>}</section>
+}

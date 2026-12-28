@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import type { AdvisorConfig, AdvisorPrompt, AdvisorProvider, CurrentAccount, CurrentBudget, CurrentGoal, Evidence, HistoricalAccount, HistoricalBudget, HistoricalGoal, LearnedRule, InvoiceObligation, RecurringCommitment, Movement, Snapshot } from './model';
+import type { AdvisorConfig, AdvisorPrompt, AdvisorProvider, AdvisorUsage, CurrentAccount, CurrentBudget, CurrentGoal, Evidence, HistoricalAccount, HistoricalBudget, HistoricalGoal, LearnedRule, InvoiceObligation, RecurringCommitment, Movement, Snapshot } from './model';
 import { validMinor } from './model';
 import {quantaSessionStorage} from './session-preferences';
 
@@ -37,15 +37,15 @@ async function all<T>(client: QuantaClient, name: string, order: string): Promis
 export async function loadSnapshot(client: QuantaClient): Promise<Snapshot> {
   const { data, error } = await client.from('quanta_profile').select('owner_id').maybeSingle();
   if (error || !data?.owner_id) throw new Error('Esta cuenta no tiene acceso autorizado a QUANTA.');
-  const [current, history, inbox, accounts, budgets, goals, currentAccounts, currentBudgets, currentGoals, rules, invoices, advisorPrompts, advisorConfigResult, recurring] = await Promise.all([
+  const [current, history, inbox, accounts, budgets, goals, currentAccounts, currentBudgets, currentGoals, rules, invoices, advisorPrompts, advisorConfigResult, recurring, usageResult] = await Promise.all([
     all<Movement>(client,'current_movements','occurred_on'), all<Movement>(client,'history_transactions','occurred_on'),
     all<Evidence>(client,'bank_inbox','occurred_on'), all<HistoricalAccount>(client,'history_accounts','id'),
     all<HistoricalBudget>(client,'history_budgets','id'), all<HistoricalGoal>(client,'history_goals','id'),
-    all<CurrentAccount>(client,'current_accounts','id'),all<CurrentBudget>(client,'current_budgets','id'),all<CurrentGoal>(client,'current_goals','id'),all<LearnedRule>(client,'reconciliation_rules','updated_at'),all<InvoiceObligation>(client,'invoice_obligations','received_on'),all<AdvisorPrompt>(client,'advisor_prompts','version'),client.from('quanta_advisor_config').select('*').order('provider'),all<RecurringCommitment>(client,'recurring_schedule','next_on')
+    all<CurrentAccount>(client,'current_accounts','id'),all<CurrentBudget>(client,'current_budgets','id'),all<CurrentGoal>(client,'current_goals','id'),all<LearnedRule>(client,'reconciliation_rules','updated_at'),all<InvoiceObligation>(client,'invoice_obligations','received_on'),all<AdvisorPrompt>(client,'advisor_prompts','version'),client.from('quanta_advisor_config').select('*').order('provider'),all<RecurringCommitment>(client,'recurring_schedule','next_on'),client.from('quanta_advisor_usage').select('*').order('day',{ascending:false}).limit(400)
   ]);
   if(advisorConfigResult.error)throw new Error('No se pudo consultar la configuración del asesor.');
   return {
-    ownerId:data.owner_id,currentAccounts,currentBudgets,currentGoals,rules,invoices,recurring,advisorPrompts,advisorConfigs:(advisorConfigResult.data??[]) as AdvisorConfig[],
+    ownerId:data.owner_id,advisorUsage:usageResult.error?undefined:(usageResult.data??[]) as AdvisorUsage[],currentAccounts,currentBudgets,currentGoals,rules,invoices,recurring,advisorPrompts,advisorConfigs:(advisorConfigResult.data??[]) as AdvisorConfig[],
     current: current.map(x => ({ ...x, amount_minor: validMinor(x.amount_minor) })),
     history: history.map(x => ({ ...x, amount_minor: validMinor(x.amount_minor) })),
     inbox: inbox.map(x => ({ ...x, amount_minor: x.amount_minor === null ? null : validMinor(x.amount_minor) })),

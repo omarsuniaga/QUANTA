@@ -1,0 +1,10 @@
+import {describe,it,expect} from 'vitest';
+import {createNotices,DEFAULT_NOTICES,inQuietHours} from './notifications';
+import {EMPTY_SNAPSHOT,type Snapshot} from './model';
+import {bankBreakdown} from './period-summary';
+const data={...EMPTY_SNAPSHOT, current:[{id:'x',occurred_on:'2026-12-27',kind:'expense',amount_minor:300,currency:'DOP',description:'test',bank:'Popular'},{id:'w',occurred_on:'2026-12-27',kind:'withdrawal',amount_minor:500,currency:'DOP',description:'test',bank:'Popular'},{id:'u',occurred_on:'2026-12-27',kind:'expense',amount_minor:40,currency:'USD',description:'test',bank:null}],invoices:[{id:'i',provider:'Claro',due_on:'2026-12-29',amount_minor:400,currency:'DOP',payment_status:'payment_unverified'}],recurring:[{id:'r',name:'Claro',direction:'expense',active:true,source_type:'bank',next_on:'2026-12-29',amount_minor:400,currency:'DOP'}]} as Snapshot;
+describe('notification and bank safety',()=>{
+ it('does not double-alert the same invoice and recurring service',()=>{const n=createNotices(data,DEFAULT_NOTICES,new Date('2026-12-27T14:00:00Z'));expect(n.filter(x=>x.kind==='payment')).toHaveLength(1);expect(createNotices(data,{...DEFAULT_NOTICES,enabled:false},new Date())).toEqual([])});
+ it('handles quiet hours over midnight',()=>{expect(inQuietHours('23:00','22:00','08:00')).toBe(true);expect(inQuietHours('07:00','22:00','08:00')).toBe(true);expect(inQuietHours('12:00','22:00','08:00')).toBe(false)});
+ it('counts withdrawals separately and leaves unverified bank unlabeled',()=>{const rows=bankBreakdown(data.current,'2026-12');expect(rows.find(r=>r.bank==='Popular')).toMatchObject({expense:300,withdrawal:500,count:2});expect(rows.find(r=>r.bank==='Sin banco verificado')).toMatchObject({currency:'USD',expense:40})});
+});
