@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {weeklyFlows,nextWindow,commitmentsForMonth} from './cash-calendar';
+import {weeklyFlows,nextWindow,commitmentsForMonth,pendingCommitments} from './cash-calendar';
 import type {Movement,RecurringCommitment} from './model';
 const movement=(id:string,kind:string,amt:number,cur:string,date:string):Movement=>({id,kind,amount_minor:amt,currency:cur,occurred_on:date,description:'ficticio'});
 describe('Calendario de caja',()=>{
@@ -26,5 +26,38 @@ describe('Compromisos por comprobar',()=>{
  it('clamps february and omits inactive schedules',()=>{
   expect(commitmentsForMonth([{...r,day_start:30,day_end:31}],'2027-02',[],'2026-12-28')).toMatchObject([{start:'2027-02-28',end:'2027-02-28',state:'expected'}]);
   expect(commitmentsForMonth([{...r,active:false}],'2026-12',[],'2026-12-28')).toEqual([]);
+ });
+});
+
+describe('Regresión: ventanas al cambio de mes',()=>{
+ const base:RecurringCommitment={id:'month-end',owner_id:'fiction',service_key:'manual:month-end',name:'Ingreso ficticio',direction:'income',currency:'DOP',amount_minor:10000,frequency:'monthly',day_start:30,day_end:31,latest_due_on:null,next_on:null,next_window_end:null,date_basis:'manual_window',source_type:'manual',observed_months:0,active:true};
+ it('includes a December 30–31 window across the year boundary for exactly 15 days',()=>{
+  const expected=pendingCommitments([base],[],'2027-01-01');
+  expect(expected).toMatchObject([{start:'2026-12-30',end:'2026-12-31',state:'to_check',key:'month-end:2026-12-30'}]);
+  expect(pendingCommitments([base],[],'2027-01-15')).toHaveLength(1);
+  expect(pendingCommitments([base],[],'2027-01-16')).toHaveLength(0);
+  expect(pendingCommitments([base],[expected[0].key],'2027-01-01')).toEqual([]);
+  expect(commitmentsForMonth([base],'2027-01',[],'2027-01-01')).toMatchObject([{start:'2027-01-30',end:'2027-01-31',state:'expected'}]);
+ });
+ it('clamps 28–31 and 30–31 in February then keeps their ended windows in March',()=>{
+  for(const day_start of [28,30]){
+   const r={...base,day_start};
+   expect(pendingCommitments([r],[],'2027-02-28')).toEqual([]);
+   expect(pendingCommitments([r],[],'2027-03-01')).toMatchObject([{start:'2027-02-28',end:'2027-02-28',state:'to_check'}]);
+  }
+ });
+ it('keeps detected windows crossing months based on the end date, not start',()=>{
+  const r={...base,source_type:'bank' as const,next_on:'2026-12-28',next_window_end:'2027-01-03'};
+  expect(pendingCommitments([r],[],'2027-01-03')).toEqual([]);
+  expect(pendingCommitments([r],[],'2027-01-05')).toMatchObject([{start:'2026-12-28',end:'2027-01-03',state:'to_check'}]);
+  expect(pendingCommitments([{...r,active:false}],[],'2027-01-05')).toEqual([]);
+ });
+ it('keeps all ended windows in the current month and only recent ones from the previous month',()=>{
+  const r={...base,day_start:1,day_end:5};
+  expect(pendingCommitments([r],[],'2026-12-31')).toHaveLength(1);
+  expect(pendingCommitments([r],[],'2027-01-01')).toHaveLength(0);
+  const recent={...base,day_start:20,day_end:20};
+  expect(pendingCommitments([recent],[],'2027-01-01')).toHaveLength(1);
+  expect(pendingCommitments([recent],[],'2027-01-05')).toHaveLength(0);
  });
 });

@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import type { AdvisorConfig, AdvisorPrompt, AdvisorProvider, AdvisorUsage, CurrentAccount, CurrentBudget, CurrentGoal, Evidence, HistoricalAccount, HistoricalBudget, HistoricalGoal, LearnedRule, InvoiceObligation, RecurringCommitment, Movement, Snapshot } from './model';
-import { AccessDeniedError, validMinor } from './model';
+import { AccessDeniedError, SessionRenewalError, validMinor } from './model';
 import {quantaSessionStorage} from './session-preferences';
 
 const env = (import.meta as ImportMeta & { env: Record<string, string | undefined> }).env;
@@ -22,15 +22,34 @@ export function createQuantaClient() {
   });
 }
 export type QuantaClient = ReturnType<typeof createQuantaClient>;
-function denied(error: {code?:string;status?:number}|null, status?:number) {
-  return status===401||status===403||error?.status===401||error?.status===403||['42501','PGRST301','PGRST302','PGRST303'].includes(error?.code??'');
+type RequestError={code?:string;status?:number};
+const sessionCodes=new Set(['PGRST301','PGRST302','PGRST303']);
+const sessionFailure=()=>new SessionRenewalError('No se pudo renovar tu sesión. Reintenta o vuelve a entrar.');
+async function sessionIsCurrent(client:QuantaClient):Promise<boolean>{
+ try {
+  const {data,error}=await client.auth.getSession();
+  const session=data?.session;
+  return !error&&!!session?.access_token&&typeof session.expires_at==='number'&&session.expires_at>Date.now()/1000;
+ } catch { return false; }
+}
+/** Only trusted permission responses with a current session establish revoked access.
+ * A proxy/captive portal 401/403 without a PostgREST code is a connection failure. */
+async function snapshotError(client:QuantaClient,error:RequestError|null,status:number|undefined,message:string):Promise<Error>{
+ const code=error?.code??'',http=status??error?.status;
+ if(sessionCodes.has(code))return sessionFailure();
+ if(code==='42501'||(http===403&&/^PGRST\d{3}$/.test(code))){
+  if(await sessionIsCurrent(client))return new AccessDeniedError('Esta cuenta no tiene acceso autorizado a QUANTA.');
+  return sessionFailure();
+ }
+ if(http===401&&/^PGRST\d{3}$/.test(code)&&!await sessionIsCurrent(client))return sessionFailure();
+ return new Error(message);
 }
 async function all<T>(client: QuantaClient, name: string, order: string): Promise<T[]> {
   const result: T[] = [];
   const size = 500;
   for (let offset = 0; offset < 100_000; offset += size) {
     const { data, error, status } = await client.from('quanta_' + name).select('*').order(order, { ascending: false }).order('id').range(offset, offset + size - 1);
-    if (error) { if(denied(error,status)) throw new AccessDeniedError('Esta cuenta no tiene acceso autorizado a QUANTA.'); throw new Error('No se pudo consultar ' + name + '.'); }
+    if(error)throw await snapshotError(client,error,status,'No se pudo consultar '+(name==='current_movements'?'los movimientos actuales':name)+'.');
     if (!data) throw new Error('Respuesta de datos vacía.');
     result.push(...data as T[]);
     if (data.length < size) return result;
@@ -43,7 +62,7 @@ async function all<T>(client: QuantaClient, name: string, order: string): Promis
  */
 export async function loadSnapshot(client: QuantaClient, previous?: Snapshot): Promise<Snapshot> {
   const { data, error, status } = await client.from('quanta_profile').select('owner_id').maybeSingle();
-  if (error) { if(denied(error,status)) throw new AccessDeniedError('Esta cuenta no tiene acceso autorizado a QUANTA.'); throw new Error('No se pudo conectar a QUANTA.'); }
+  if(error)throw await snapshotError(client,error,status,'No se pudo conectar a QUANTA.');
   if (!data?.owner_id) throw new AccessDeniedError('Esta cuenta no tiene acceso autorizado a QUANTA.');
   const ownerId: string = data.owner_id;
   const known = previous?.ownerId === ownerId ? previous : undefined;

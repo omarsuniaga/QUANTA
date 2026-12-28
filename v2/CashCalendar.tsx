@@ -6,7 +6,7 @@ import Dialog from './Dialog';
 import PendingCommitments from './PendingCommitments';
 import {shiftMonth} from './period-summary';
 import {money,monthInSantoDomingo,parseMinor} from './model';
-import {BLOCKS,weeklyFlows,nextWindow,basisLabels,weekOf,commitmentsForMonth} from './cash-calendar';
+import {BLOCKS,weeklyFlows,nextWindow,basisLabels,weekOf,commitmentsForMonth,pendingCommitments} from './cash-calendar';
 type Edit={id?:string;name:string;direction:'income'|'expense';currency:string;amount:string;start:string;end:string};
 const blank:Edit={name:'',direction:'expense',currency:'DOP',amount:'',start:'15',end:'15'};
 export default function CashCalendar({data,checked,onCheck,onSave}:{data:Snapshot;checked:string[];onCheck:(key:string)=>void;onSave:(record:Record<string,unknown>,id?:string)=>Promise<void>}){
@@ -25,7 +25,7 @@ export default function CashCalendar({data,checked,onCheck,onSave}:{data:Snapsho
  const payload:Record<string,unknown>={name:edit.name.trim(),currency:edit.currency,amount_minor:edit.amount.trim()?parseMinor(edit.amount):null,day_start:start,day_end:end};if(!edit.id)payload.direction=edit.direction;
  await onSave(payload,edit.id);setEdit(null);}catch(e){setError(e instanceof Error?e.message:'No se guardó.');}finally{setBusy(false);}}
  async function setActive(id:string,active:boolean){if(busy)return;setBusy(true);setError('');try{await onSave({active},id);setEdit(null);}catch(e){setError(e instanceof Error?e.message:'No se guardó.');}finally{setBusy(false);}}
- const toCheck=planned.filter(c=>c.state==='to_check');
+ const toCheck=month===monthInSantoDomingo()?pendingCommitments(data.recurring,checked):planned.filter(c=>c.state==='to_check');
  return <><section className="qv2-callout"><div><strong>Calendario de flujo de caja</strong><p>Compara lo realmente registrado por semana con compromisos previstos. No combines ingresos esperados con dinero cobrado, ni saldos históricos con disponibilidad real.</p></div></section>
  <section className="qv2-panel"><div className="qv2-section-header"><h2>Ingresos y salidas por semana</h2><div className="qv2-inline-label"><select aria-label="Mes del calendario" value={month} onChange={e=>setMonth(e.target.value)}>{months.map(m=><option key={m}>{m}</option>)}</select><select aria-label="Moneda del calendario" value={currency} onChange={e=>setCurrency(e.target.value)}>{currencies.map(c=><option key={c}>{c}</option>)}</select></div></div><ResponsiveContainer width="100%" height={250}><BarChart data={chart}><CartesianGrid stroke="var(--border)" strokeDasharray="4 4" vertical={false}/><XAxis dataKey="period" tick={{fill:'var(--muted)'}}/><YAxis width={65} tick={{fill:'var(--muted)'}}/><Tooltip contentStyle={{background:"var(--panel)",color:"var(--text)",border:"1px solid var(--border)"}} formatter={(val:number)=>money(Math.round(val*100),currency)}/><Legend/><Bar dataKey="income" name="Cobrado" fill="#35d3a4"/><Bar dataKey="outflow" name="Pagado" fill="#f1c778"/></BarChart></ResponsiveContainer><p className="qv2-note">Sin barra significa que no hay registros en esa moneda y semana, no que no hubo pagos. Incluye únicamente movimientos confirmados.</p></section>
  {toCheck.length>0&&<section className="qv2-panel"><h2>Por comprobar</h2><PendingCommitments items={toCheck} onCheck={onCheck}/></section>}

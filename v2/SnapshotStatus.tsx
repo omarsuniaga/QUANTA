@@ -1,7 +1,7 @@
 import React from 'react';
 
-export default function SnapshotStatus({error, unavailable, loading, hasData, onRetry}:{
-  error:string; unavailable:string[]; loading:boolean; hasData:boolean; onRetry:()=>void
+export default function SnapshotStatus({error, unavailable, loading, hasData, sessionError=false, onRetry, onReenter}:{
+  error:string; unavailable:string[]; loading:boolean; hasData:boolean; sessionError?:boolean; onRetry:()=>void; onReenter?:()=>void
 }) {
   if (!hasData || (!error && unavailable.length===0)) return null;
   const message=error
@@ -9,6 +9,7 @@ export default function SnapshotStatus({error, unavailable, loading, hasData, on
     : 'No se pudo cargar: ' + unavailable.join(', ') + '. Lo demás está disponible, pero esas secciones pueden aparecer vacías o desactualizadas.';
   return <section className="qv2-panel">
     <p role="alert" className="qv2-error">{message}</p>
-    <button className="qv2-secondary" disabled={loading} onClick={onRetry}>Reintentar</button>
+    <button className="qv2-secondary" disabled={loading} onClick={onRetry}>{loading?'Reintentando…':'Reintentar'}</button>
+    {sessionError&&onReenter&&<button className="qv2-secondary" onClick={onReenter}>Volver a entrar</button>}
   </section>;
 }

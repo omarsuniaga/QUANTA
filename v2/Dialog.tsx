@@ -42,7 +42,13 @@ export default function Dialog({ title, onClose, busy = false, children }: Props
     return () => {
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('focusin',containFocus);
-      if (opener?.isConnected) opener.focus();
+      const canRestore=!!opener?.isConnected&&!opener.matches(':disabled')&&!opener.closest('[hidden],[inert]')&&opener!==document.body;
+      if(canRestore)opener!.focus();
+      // The original button may disappear on archive or become disabled on confirmation.
+      // A stable, programmatically focusable heading is the next safe reading position.
+      if(!canRestore||document.activeElement!==opener){
+        document.querySelector<HTMLElement>('[data-quanta-view-heading]')?.focus();
+      }
     };
   }, [opener]);
 

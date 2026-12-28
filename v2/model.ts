@@ -43,6 +43,8 @@ export type Snapshot = {
 };
 /** The signed-in account is not linked to a QUANTA owner: no previously loaded data may stay on screen. */
 export class AccessDeniedError extends Error {}
+/** Transient failure to obtain a fresh session; not evidence of revoked membership. */
+export class SessionRenewalError extends Error {}
 export const EMPTY_SNAPSHOT: Snapshot = {
   ownerId:'',advisorUsage:[],recurring:[],rules:[],invoices:[],advisorPrompts:[],advisorConfigs:[], currentAccounts:[], currentBudgets:[], currentGoals:[], current: [], history: [], inbox: [], accounts: [], budgets: [], goals: []
 };
