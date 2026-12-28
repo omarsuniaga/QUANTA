@@ -1,5 +1,5 @@
 /** Navigation gestures intentionally follow the visible mobile tabs, without wrapping. */
-export const primaryViews = ['overview', 'inbox', 'plans', 'calendar'] as const;
+export const primaryViews = ['overview', 'income', 'expenses', 'plans'] as const;
 export type PrimaryView = typeof primaryViews[number];
 export type SwipePoint = { x: number; y: number; at: number };
 

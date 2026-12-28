@@ -1,9 +1,9 @@
 import React,{useRef,useState} from 'react';
 import {parseMinor,todayInSantoDomingo} from './model';
 export type ManualPayload={p_key:string;p_kind:string;p_date:string;p_amount_minor:number;p_currency:string;p_description:string;p_category:string|null};
-export default function ManualMovement({onSave,onCancel,categories}:{onSave:(p:ManualPayload)=>Promise<void>;onCancel:()=>void;categories:string[]}){
+export default function ManualMovement({onSave,onCancel,categories,initialKind='expense'}:{initialKind?:'income'|'expense';onSave:(p:ManualPayload)=>Promise<void>;onCancel:()=>void;categories:string[]}){
  const key=useRef<string>(crypto.randomUUID());
- const [kind,setKind]=useState('expense'),[date,setDate]=useState(todayInSantoDomingo()),[amount,setAmount]=useState(''),[currency,setCurrency]=useState('DOP'),[description,setDescription]=useState(''),[category,setCategory]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[submitted,setSubmitted]=useState<ManualPayload|null>(null);
+ const [kind,setKind]=useState(initialKind as string),[date,setDate]=useState(todayInSantoDomingo()),[amount,setAmount]=useState(''),[currency,setCurrency]=useState('DOP'),[description,setDescription]=useState(''),[category,setCategory]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[submitted,setSubmitted]=useState<ManualPayload|null>(null);
  async function submit(e:React.FormEvent){e.preventDefault();if(busy)return;setError('');let payload=submitted;
  try{if(!payload){const minor=parseMinor(amount);if(minor<=0)throw new Error('El importe debe ser mayor que cero.');payload={p_key:key.current,p_kind:kind,p_date:date,p_amount_minor:minor,p_currency:currency,p_description:description.trim(),p_category:category||null};setSubmitted(payload);}setBusy(true);await onSave(payload);}catch(e){setError(e instanceof Error?e.message:'No se pudo registrar.');}finally{setBusy(false);}
  }

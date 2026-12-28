@@ -4,10 +4,10 @@ const start={x:240,y:150,at:0};
 const end=(x:number,y=150,at=250)=>({x,y,at});
 describe('mobile navigation gestures',()=>{
   it('moves left or right through the four primary tabs, without wrapping',()=>{
-    expect(swipeDestination('overview',start,end(100))).toBe('inbox');
-    expect(swipeDestination('inbox',start,end(100))).toBe('plans');
-    expect(swipeDestination('plans',start,end(350))).toBe('inbox');
-    expect(swipeDestination('calendar',start,end(100))).toBeNull();
+    expect(swipeDestination('overview',start,end(100))).toBe('income');
+    expect(swipeDestination('income',start,end(100))).toBe('expenses');
+    expect(swipeDestination('plans',start,end(350))).toBe('expenses');
+    expect(swipeDestination('plans',start,end(100))).toBeNull();
     expect(swipeDestination('overview',start,end(350))).toBeNull();
     expect(swipeDestination('history',start,end(100))).toBeNull();
   });
